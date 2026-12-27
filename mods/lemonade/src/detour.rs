@@ -223,7 +223,6 @@ unsafe fn with_threads_stopped(threads: &mut Vec<HANDLE>, writes: &mut [Write]) 
             }
             let stopped = SuspendThread(next) != u32::MAX;
             if !stopped {
-                outside = false;
                 NtClose(next);
                 continue;
             }
@@ -234,8 +233,6 @@ unsafe fn with_threads_stopped(threads: &mut Vec<HANDLE>, writes: &mut [Write]) 
             if GetThreadContext(next, &mut context.0) != 0 {
                 let rip = context.0.Rip as usize;
                 outside &= !writes.iter().any(|w| rip > w.at && rip < w.at + w.len);
-            } else {
-                outside = false;
             }
         }
 

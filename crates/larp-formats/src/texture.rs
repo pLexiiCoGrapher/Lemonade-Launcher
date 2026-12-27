@@ -953,30 +953,31 @@ impl Layout {
         let per_band = units.div_ceil(workers);
         let end = need;
         let tile_row = &tile_row;
-        std::thread::scope(|scope| {
-            let mut rest = &mut dst[..end];
-            let mut at = 0usize;
-            let mut u0 = 0usize;
-            while u0 < units {
-                let u1 = (u0 + per_band).min(units);
-                let band_end = if u1 < units { unit_at(u1) } else { end };
-                let (band, tail) = std::mem::take(&mut rest).split_at_mut(band_end - at);
-                rest = tail;
-                let band_start = at;
-                at = band_end;
-                let mut run = move || {
-                    for u in u0..u1 {
-                        tile_row(src, band, band_start, (u / tile_rows) as u32, u % tile_rows);
-                    }
-                };
-                if u1 < units {
-                    scope.spawn(run);
-                } else {
-                    run();
+        let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::with_capacity(workers - 1);
+        let mut tail_job: Option<Box<dyn FnOnce() + Send + '_>> = None;
+        let mut rest = &mut dst[..end];
+        let mut at = 0usize;
+        let mut u0 = 0usize;
+        while u0 < units {
+            let u1 = (u0 + per_band).min(units);
+            let band_end = if u1 < units { unit_at(u1) } else { end };
+            let (band, tail) = std::mem::take(&mut rest).split_at_mut(band_end - at);
+            rest = tail;
+            let band_start = at;
+            at = band_end;
+            let run = Box::new(move || {
+                for u in u0..u1 {
+                    tile_row(src, band, band_start, (u / tile_rows) as u32, u % tile_rows);
                 }
-                u0 = u1;
+            });
+            if u1 < units {
+                jobs.push(run);
+            } else {
+                tail_job = Some(run);
             }
-        });
+            u0 = u1;
+        }
+        DetilePool::run(jobs, tail_job);
         drop(helpers);
         Ok(())
     }
@@ -985,6 +986,111 @@ impl Layout {
 /// Process-wide budget of helper threads across concurrent large detiles.
 const DETILE_HELPERS: usize = 3;
 static DETILE_HELPERS_BUSY: AtomicUsize = AtomicUsize::new(0);
+
+struct DetileBatch {
+    remaining: std::sync::Mutex<usize>,
+    done: std::sync::Condvar,
+    panic: std::sync::Mutex<Option<Box<dyn std::any::Any + Send>>>,
+}
+
+impl DetileBatch {
+    fn wait_until_done(&self) {
+        let mut remaining = self.remaining.lock().unwrap_or_else(|e| e.into_inner());
+        while *remaining > 0 {
+            remaining = self.done.wait(remaining).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+struct BatchWaitGuard(std::sync::Arc<DetileBatch>);
+
+impl Drop for BatchWaitGuard {
+    fn drop(&mut self) {
+        self.0.wait_until_done();
+    }
+}
+
+type StaticJob = Box<dyn FnOnce() + Send + 'static>;
+
+struct DetilePool {
+    queue: std::sync::Mutex<std::collections::VecDeque<(StaticJob, std::sync::Arc<DetileBatch>)>>,
+    wake: std::sync::Condvar,
+}
+
+impl DetilePool {
+    fn global() -> &'static Self {
+        static POOL: std::sync::OnceLock<&'static DetilePool> = std::sync::OnceLock::new();
+        POOL.get_or_init(|| {
+            let pool: &'static DetilePool = Box::leak(Box::new(DetilePool {
+                queue: std::sync::Mutex::new(std::collections::VecDeque::new()),
+                wake: std::sync::Condvar::new(),
+            }));
+            for id in 0..DETILE_HELPERS {
+                let _ = std::thread::Builder::new()
+                    .name(format!("larp-detile-{id}"))
+                    .spawn(move || loop {
+                        let (job, batch) = {
+                            let mut q = pool.queue.lock().unwrap_or_else(|e| e.into_inner());
+                            loop {
+                                if let Some(item) = q.pop_front() {
+                                    break item;
+                                }
+                                q = pool.wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                            }
+                        };
+                        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                        if let Err(err) = res {
+                            let mut slot = batch.panic.lock().unwrap_or_else(|e| e.into_inner());
+                            if slot.is_none() {
+                                *slot = Some(err);
+                            }
+                        }
+                        let mut rem = batch.remaining.lock().unwrap_or_else(|e| e.into_inner());
+                        *rem -= 1;
+                        if *rem == 0 {
+                            batch.done.notify_all();
+                        }
+                    });
+            }
+            pool
+        })
+    }
+
+    fn run<'a>(jobs: Vec<Box<dyn FnOnce() + Send + 'a>>, tail: Option<Box<dyn FnOnce() + Send + 'a>>) {
+        let count = jobs.len();
+        if count == 0 {
+            if let Some(t) = tail {
+                t();
+            }
+            return;
+        }
+        let batch = std::sync::Arc::new(DetileBatch {
+            remaining: std::sync::Mutex::new(count),
+            done: std::sync::Condvar::new(),
+            panic: std::sync::Mutex::new(None),
+        });
+        let guard = BatchWaitGuard(batch.clone());
+        let pool = Self::global();
+        {
+            let mut q = pool.queue.lock().unwrap_or_else(|e| e.into_inner());
+            for job in jobs {
+                // SAFETY: `BatchWaitGuard` blocks until every worker finishes `job`
+                // (even if `tail()` panics), so `'a` outlives worker execution.
+                let static_job: StaticJob =
+                    unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + 'a>, StaticJob>(job) };
+                q.push_back((static_job, batch.clone()));
+            }
+        }
+        pool.wake.notify_all();
+        if let Some(t) = tail {
+            t();
+        }
+        drop(guard);
+        if let Some(err) = batch.panic.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            std::panic::resume_unwind(err);
+        }
+    }
+}
 
 struct Helpers<'a>(usize, &'a AtomicUsize);
 

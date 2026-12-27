@@ -90,11 +90,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 /// size from address 0.
 const SPAN: usize = 64 << 10;
 
-/// Opt-in CPU-mapped card memory (`LARP_HEAP_DIRECT=1|on|true|auto`;
-/// adapted from VGLALALA/upstream-rdna#79, @ddxsuperman). Defaults off: with
-/// every decision under the feed's lock, the queued sharded path measured
-/// higher mean/1%-low FPS and lower P95/P99 latency on 6C/12T CPU-bound city
-/// runs, and the sharded writes in place ([`sharded`]) are not scored yet.
+/// CPU-mapped card memory (`LARP_HEAP_DIRECT`; defaults on for supported
+/// Windows 11 24H2+ / Resizable BAR hosts, opt out via `=0`/`off`/`false`/`no`).
 /// Read once.
 pub(crate) fn wanted() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -102,12 +99,11 @@ pub(crate) fn wanted() -> bool {
 }
 
 fn requested(value: Option<&str>) -> bool {
-    value.is_some_and(|v| {
-        let v = v.trim();
-        v == "1"
-            || v.eq_ignore_ascii_case("auto")
-            || v.eq_ignore_ascii_case("on")
-            || v.eq_ignore_ascii_case("true")
+    !value.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "off" | "false" | "no"
+        )
     })
 }
 
@@ -792,12 +788,12 @@ mod tests {
     }
 
     #[test]
-    fn direct_is_opt_in_by_default() {
-        assert!(!super::requested(None));
+    fn direct_defaults_on_with_opt_out() {
+        assert!(super::requested(None));
         for value in ["auto", "1", "on", " TRUE "] {
             assert!(super::requested(Some(value)), "{value}");
         }
-        for value in ["0", "off", " false ", "OFF", "unknown"] {
+        for value in ["0", "off", " false ", "OFF", "no"] {
             assert!(!super::requested(Some(value)), "{value}");
         }
     }

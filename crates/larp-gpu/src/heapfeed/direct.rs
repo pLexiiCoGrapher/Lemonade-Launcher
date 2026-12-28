@@ -88,7 +88,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// Bytes of a stripe: the heap's title range is cut into stripes of this
 /// size from address 0.
-const SPAN: usize = 64 << 10;
+const SPAN: usize = 16 << 10;
 
 /// CPU-mapped card memory (`LARP_HEAP_DIRECT`; defaults on for supported
 /// Windows 11 24H2+ / Resizable BAR hosts, opt out via `=0`/`off`/`false`/`no`).

@@ -601,7 +601,7 @@ pub(crate) fn check_memory(facts: &Facts, cache_dir: &Path) -> Check {
 /// DXR readiness of the card shown here, with the runner's NVIDIA driver
 /// profile where there is one. Read-only: nothing is created beyond one
 /// D3D12 device for the feature query, and no driver setting is written.
-pub(crate) fn check_dxr(facts: &Facts, exe: Option<&Path>) -> Option<Check> {
+pub(crate) fn check_dxr(facts: &Facts, exe: Option<&Path>, rt: &str) -> Option<Check> {
     use crate::pcsetup::dxr::{Drs, RtMode, classify, dxr_check, repair_plan};
     if facts.gpu.is_empty() {
         return None;
@@ -613,8 +613,7 @@ pub(crate) fn check_dxr(facts: &Facts, exe: Option<&Path>) -> Option<Check> {
         (0x10de, Some(exe)) => super::dxr::read(exe),
         _ => Drs::NotApplicable,
     };
-    // The mode the game is actually started with, not the stored setting.
-    let dxr = classify(RtMode::from_config(crate::process::LAUNCH_RT), tier, &drs);
+    let dxr = classify(RtMode::from_config(rt), tier, &drs);
     let stamped = || exe.is_some_and(super::review::lemonade_runner);
     // An unreadable restore point, or one another runner still needs,
     // blocks a new repair here as it would in the helper.
@@ -640,7 +639,7 @@ pub(crate) fn run_checks(config: &Config, root: &Path, console: &str, texture: &
     let procs = processes();
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
-    checks.extend(check_dxr(&facts, setup_runner(&config.paths.larp_exe).ok()));
+    checks.extend(check_dxr(&facts, setup_runner(&config.paths.larp_exe).ok(), &config.launch.rt));
     checks.extend(check_preset(&facts, console, texture));
     checks.push(check_pagefile());
     if let Ok(exe) = setup_runner(&config.paths.larp_exe) {

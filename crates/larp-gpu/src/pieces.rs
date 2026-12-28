@@ -852,6 +852,7 @@ fn upload(len: u64) -> Option<Cut> {
 }
 
 /// Remove a possibly interior range, retaining both free remainders.
+#[cfg(test)]
 fn take_range(free: &mut BTreeMap<u32, u32>, at: u32, n: u32) {
     // First-fit takes the head of a run. Only an interior placement
     // needs a predecessor search and leaves a prefix behind.
@@ -979,6 +980,7 @@ fn pick_place<'a>(
 }
 
 /// Units `[first, first + n)` free again, joined with their neighbours.
+#[cfg(test)]
 fn give(free: &mut BTreeMap<u32, u32>, first: u32, mut n: u32) {
     // Remove the right neighbour once, then extend the left one in place.
     if let Some(right) = free.remove(&(first + n)) {

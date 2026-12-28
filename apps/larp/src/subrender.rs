@@ -4031,11 +4031,11 @@ fn default_off(value: Option<&str>) -> bool {
     value.is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|s| v.trim().eq_ignore_ascii_case(s)))
 }
 
-/// `LARP_SUBRENDER_SKIP_YIELD` (off unless `1`): the `Sleep(0)` at
+/// `LARP_SUBRENDER_SKIP_YIELD` (on unless `0` / `off`): the `Sleep(0)` at
 /// [`TASK_YIELD_RETURN`] returns at once inside a recording task.
 fn subrender_skip_yield_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| default_off(std::env::var("LARP_SUBRENDER_SKIP_YIELD").ok().as_deref()))
+    *ON.get_or_init(|| default_on(std::env::var("LARP_SUBRENDER_SKIP_YIELD").ok().as_deref()))
 }
 
 /// `LARP_SUBRENDER_DEFER_WAKE` (on unless `0` / `off`): a wave's workers are woken

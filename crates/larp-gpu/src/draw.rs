@@ -14040,6 +14040,7 @@ impl State {
             // carry with prior shifts use the authoritative final image,
             // since carried entries skip resolution entirely.
             let collect_shifts = shape.is_some() && (!from_before || built.shifted.is_empty());
+            let incremental_shifts = shape.is_some() && from_before && !built.shifted.is_empty();
             if collect_shifts {
                 built.shifted.clear();
             }
@@ -14118,6 +14119,8 @@ impl State {
                 };
                 if collect_shifts {
                     built.note_shift(k, entry.shift);
+                } else if incremental_shifts {
+                    built.update_shift(k, entry.shift);
                 }
                 if shape.is_some() && !from_before {
                     // The compiled map is complete. No need to read a
@@ -14139,7 +14142,7 @@ impl State {
                 }
             }
             built.lasts_mask = lasts_mask;
-            if !collect_shifts && changed {
+            if !collect_shifts && !incremental_shifts && changed {
                 built.refresh_shifts(host);
             }
             #[cfg(feature = "diagnostics")]
@@ -14262,7 +14265,10 @@ impl State {
                 // This entry still needs its descriptor. Reuse the other
                 // entries even if no single slots remain for a full rebuild.
                 let entry = state.list_entry(list, title(k), host, heap_key, staged_here, entry_kind(e), true, None, decoded)?;
-                changed |= built.resolve_deferred(i, k, &entry);
+                if built.resolve_deferred(i, k, &entry) {
+                    changed = true;
+                    built.update_shift(k, entry.shift);
+                }
             } else if let Some(lasts) = state.read_entry(list, staged_here, built.words[k as usize], decoded, entry_kind(e)).ok()? {
                 built.entries[i] = e & !(OWED | 3 << LASTS_SHIFT) | (lasts as u32) << LASTS_SHIFT;
                 built.lasts_mask |= 1u8 << (lasts as u8);
@@ -14301,7 +14307,6 @@ impl State {
             built.found.clear();
         }
         if changed {
-            built.refresh_shifts(host);
             // Earlier recorded draws must keep the old list of words.
             (built.chunk, built.offset) = self.put(list, heap_key, host, &built.words)?;
         }
@@ -16504,10 +16509,27 @@ impl Built {
         }
     }
 
+    #[inline]
+    fn update_shift(&mut self, k: u32, shift: u8) {
+        let sh2 = if shift != 0 && shift < 16 { shift >> 2 } else { 0 };
+        if let Some(pos) = self.shifted.iter().position(|&(slot, _)| slot == k) {
+            if sh2 != 0 {
+                self.shifted[pos].1 = sh2;
+            } else {
+                self.shifted.swap_remove(pos);
+            }
+        } else if sh2 != 0 {
+            self.shifted.push((k, sh2));
+        }
+    }
+
     /// Records non-heap table slots whose host view has a non-zero raw-buffer
     /// shift (`4, 8, or 12`), for packing into bits `28..29` on `packed_shifts` shaders.
     fn refresh_shifts(&mut self, host: &crate::descriptor::host::HostHeap) {
         self.shifted.clear();
+        if !host.has_raw_shifts() {
+            return;
+        }
         let Some(held) = host.shifts_held() else {
             return;
         };
@@ -19502,6 +19524,14 @@ mod tests {
             built.note_shift(k, sh);
         }
         assert_eq!(&built.shifted[..], &[(7, 3), (3, 1), (0, 2)]);
+        built.update_shift(3, 8);
+        assert_eq!(&built.shifted[..], &[(7, 3), (3, 2), (0, 2)]);
+        built.update_shift(5, 4);
+        assert_eq!(&built.shifted[..], &[(7, 3), (3, 2), (0, 2), (5, 1)]);
+        built.update_shift(3, 0);
+        built.update_shift(7, 16);
+        assert!(!built.shifted.iter().any(|&(slot, _)| slot == 3 || slot == 7));
+        assert_eq!(built.shifted.len(), 2);
         let mut offsets = TableOffsets::default();
         let pairs = [(255, 7u64), (0, 0), (64, 9), (255, 11), (7, u64::from(u32::MAX))];
         for &(slot, offset) in &pairs {

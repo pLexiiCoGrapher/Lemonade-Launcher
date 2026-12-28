@@ -950,15 +950,14 @@ const SPINNERS_MOST: usize = 2;
 
 /// `LARP_THIN_SPIN_US`: the longest a translator (after a list that still
 /// records) or a submitter (before a list about to end) watches for the next
-/// step before it sleeps. Off by default: it trades processor time for wakes,
-/// which only a run on the machine can price.
+/// step before it sleeps. Defaults to `40` µs (adaptive backoff; `0` disables).
 fn spin_us() -> u32 {
     static US: OnceLock<u32> = OnceLock::new();
     *US.get_or_init(|| spin_us_from(std::env::var("LARP_THIN_SPIN_US").ok().as_deref()))
 }
 
 fn spin_us_from(asked: Option<&str>) -> u32 {
-    asked.and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0).min(200)
+    asked.and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(40).min(200)
 }
 
 /// One thread's spin before it sleeps, sized by whether the last ones paid:
@@ -6989,10 +6988,11 @@ mod scheduler_tests {
     }
 
     #[test]
-    fn spin_is_off_unless_asked_for_and_bounded() {
-        for asked in [None, Some(""), Some("0"), Some("off"), Some("-5")] {
-            assert_eq!(spin_us_from(asked), 0);
+    fn spin_defaults_to_40us_and_is_bounded() {
+        for asked in [None, Some(""), Some("off"), Some("-5")] {
+            assert_eq!(spin_us_from(asked), 40);
         }
+        assert_eq!(spin_us_from(Some("0")), 0);
         assert_eq!(spin_us_from(Some(" 50 ")), 50);
         assert_eq!(spin_us_from(Some("100000")), 200);
         assert_eq!(Spin::new(0).next(0), 0);

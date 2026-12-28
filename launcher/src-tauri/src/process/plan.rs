@@ -110,7 +110,9 @@ pub(super) fn playtest_command(mut config: Config, kind: Kind, vendor: u32) -> R
     if *workers != 0 {
         *workers = (*workers).clamp(5, 8);
     }
-    config.launch.rt = "hardware".into();
+    if !matches!(config.launch.rt.as_str(), "hardware" | "off") {
+        config.launch.rt = "hardware".into();
+    }
     config.migrate_rain_fix();
     config.validate()?;
     if kind == Kind::Shaders {

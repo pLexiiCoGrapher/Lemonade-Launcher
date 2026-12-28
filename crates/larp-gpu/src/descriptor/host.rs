@@ -1921,6 +1921,15 @@ impl HostHeap {
         self.shifts.as_ref().map(|s| s.1.held.as_ref())
     }
 
+    /// True if any host view slot in the heap currently holds a non-zero
+    /// raw-buffer shift (`4, 8, or 12`).
+    #[inline]
+    pub(crate) fn has_raw_shifts(&self) -> bool {
+        self.shifts
+            .as_ref()
+            .is_some_and(|s| s.1.nonzero_raw.load(std::sync::atomic::Ordering::Acquire) != 0)
+    }
+
     /// The table's buffer, for a list to hold.
     pub(crate) fn strides_buffer(&self) -> Option<&ID3D12Resource> {
         self.strides.as_ref().map(|s| &s.0)
@@ -3804,6 +3813,8 @@ pub(crate) struct Shifts<B = ID3D12Resource> {
     /// Encoded DXIL SRV/UAV shape currently stored in each slot, for O(1)
     /// Tier-3 descriptor-table verification.
     shape: Box<[std::sync::atomic::AtomicU8]>,
+    /// Number of host slots whose cached shift is in `1..16` (raw-buffer shift `4, 8, or 12`).
+    nonzero_raw: std::sync::atomic::AtomicUsize,
 }
 // SAFETY: `buffer` owns the mapping for as long as `Shifts` lives; a slot's
 // dword has one writer at a time ([`write_shift`]).
@@ -3833,7 +3844,7 @@ impl<B> Shifts<B> {
     fn new(buffer: B, card: *mut u32) -> Self {
         let held = (0..larp_shader::emit::SLOT_STRIDES_COUNT).map(|_| std::sync::atomic::AtomicU8::new(0)).collect();
         let shape = (0..larp_shader::emit::SLOT_STRIDES_COUNT).map(|_| std::sync::atomic::AtomicU8::new(0)).collect();
-        Self { buffer, card, held, shape }
+        Self { buffer, card, held, shape, nonzero_raw: std::sync::atomic::AtomicUsize::new(0) }
     }
 }
 
@@ -4072,18 +4083,29 @@ fn batch_size(min: u32, preferred: u32, free: u32, capacity: u32) -> u32 {
 /// By the slot's one maker at a time: the thread a staging slot is with, a
 /// list's own slot, the title's writer of a slot of its heap.
 pub(super) fn write_shift<B>(shifts: Option<&Shifts<B>>, index: u32, shift: u32) {
-    use std::sync::atomic::Ordering::Relaxed;
+    use std::sync::atomic::Ordering::{Relaxed, Release};
     let Some((shifts, held)) = shifts.and_then(|s| Some((s, s.held.get(index as usize)?))) else {
         return;
     };
     // (A shift past a byte never equals what is held, and is stored.)
-    let same = u32::from(held.load(Relaxed)) == shift;
+    let prev = held.load(Relaxed);
+    let same = u32::from(prev) == shift;
     #[cfg(feature = "diagnostics")]
     SHIFTS_SET[usize::from(same)].fetch_add(1, Relaxed);
     if same {
         return;
     }
-    held.store(shift as u8, Relaxed);
+    let was_raw = prev != 0 && prev < 16;
+    let is_raw = shift != 0 && shift < 16;
+    if is_raw && !was_raw {
+        shifts.nonzero_raw.fetch_add(1, Release);
+        held.store(shift as u8, Release);
+    } else if !is_raw && was_raw {
+        held.store(shift as u8, Release);
+        shifts.nonzero_raw.fetch_sub(1, Release);
+    } else {
+        held.store(shift as u8, Relaxed);
+    }
     // SAFETY: inside the mapping; shaders read it while we write (a
     // dword, written with the slot's descriptor, which they read at the
     // same time likewise).
@@ -6974,5 +6996,34 @@ mod tests {
         assert_eq!(buffers.collect_from(4096, 16), expected_live.iter().copied().filter(|&s| s >= 4096).take(16).collect::<Vec<_>>());
         assert!(changed.is_empty());
         assert!(drain_buffer_changes(&changed).is_empty());
+    }
+
+    #[test]
+    fn write_shift_tracks_nonzero_raw_shift_count_across_transitions() {
+        use std::sync::atomic::Ordering::Acquire;
+        let mut card = vec![0u32; larp_shader::emit::SLOT_STRIDES_COUNT as usize];
+        let shifts = Shifts::new((), card.as_mut_ptr());
+        let count = || shifts.nonzero_raw.load(Acquire);
+
+        assert_eq!(count(), 0);
+        write_shift(Some(&shifts), 5, 4);
+        assert_eq!(count(), 1);
+        assert_eq!(card[5], 4);
+        // Duplicate store keeps count unchanged.
+        write_shift(Some(&shifts), 5, 4);
+        assert_eq!(count(), 1);
+        // Changing within raw shifts (4 -> 8) keeps count at 1.
+        write_shift(Some(&shifts), 5, 8);
+        assert_eq!(count(), 1);
+        assert_eq!(card[5], 8);
+        // Adding another slot increments count to 2.
+        write_shift(Some(&shifts), 12, 12);
+        assert_eq!(count(), 2);
+        // Moving slot 5 to SHIFT_STRUCTURE (>= 16) decrements count to 1.
+        write_shift(Some(&shifts), 5, 16);
+        assert_eq!(count(), 1);
+        // Resetting slot 12 to 0 decrements count to 0.
+        write_shift(Some(&shifts), 12, 0);
+        assert_eq!(count(), 0);
     }
 }

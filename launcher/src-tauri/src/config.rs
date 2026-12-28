@@ -375,7 +375,7 @@ impl Config {
             );
             dirty = true;
         }
-        if launch.rt != "hardware" {
+        if !matches!(launch.rt.as_str(), "hardware" | "off") {
             eprintln!(
                 "Repaired invalid launcher config ({scope}): rt {:?} -> \"hardware\"",
                 launch.rt
@@ -1030,11 +1030,19 @@ mod tests {
     }
 
     #[test]
-    fn migrates_legacy_rt_off_to_hardware() {
+    fn preserves_rt_off_and_repairs_invalid_rt_to_hardware() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("launcher-config.json"),
             r#"{"launch": {"rt": "off"}}"#,
+        )
+        .unwrap();
+        let loaded = Config::load(dir.path()).unwrap();
+        assert_eq!(loaded.launch.rt, "off");
+
+        fs::write(
+            dir.path().join("launcher-config.json"),
+            r#"{"launch": {"rt": "software"}}"#,
         )
         .unwrap();
         let loaded = Config::load(dir.path()).unwrap();

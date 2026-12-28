@@ -260,7 +260,7 @@ fn validate_selection(config: &Config) -> Result<()> {
     // same choices and numeric limits as the current settings controls.
     let launch = &config.launch;
     ensure!(
-        launch.rt == "hardware"
+        matches!(launch.rt.as_str(), "hardware" | "off")
             && TRIGGER_STRENGTHS.contains(&launch.ds_trigger_strength.as_str())
             && LIGHTBAR_MODES.contains(&launch.ds_lightbar.as_str())
             && launch
@@ -1201,7 +1201,7 @@ mod tests {
             json!({"subrenderWorkers":4}),
             json!({"prepareMode":"unknown"}),
             json!({"resolution":"1x2"}),
-            json!({"rt":"off"}),
+            json!({"rt":"software"}),
             json!({"dlssPreset":"no"}),
             json!({"dlssInt8":"unknown"}),
         ] {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3 — 2026-12-28
+
+Launcher reliability fixes, Roaming save discovery, dynamic cheat hotkey display, and hardware-tuned docs:
+
+- **Protect unreadable `launcher-config.json` from accidental overwrite**: Back up damaged or locked `launcher-config.json` files (`launcher-config.json.bak` / timestamped `launcher-config.backup-*.json`) before saving defaults, and block overwrites if creating the backup fails.
+- **Busy-close feedback**: Show a clear localized warning across all 13 languages when closing the launcher is refused while a game or update is running.
+- **Save finder fixes**: Search `%APPDATA%` (Roaming, including `app.plexiicographer.lemonade\data`) and direct `<folder>\data` directories in addition to `%LOCALAPPDATA%`.
+- **Dynamic Cheat Menu hotkey UI**: Read `key` from `mods\lemonade.ini` (e.g. `F9`) instead of hardcoding `F8` in the top bar and Mods view.
+- **Documentation**: Update `README.md` with Ryzen (Zen 3+) + NVIDIA RTX (Ampere / ReBAR) goals, CPU/GPU compatibility matrices, and local Ryzen 7 5700X + RTX 3060 ReBAR telemetry.
+
 ## 1.0.2 — 2026-12-28
 
 Runtime performance defaults, cheat detour resilience, and PGO tooling fix:

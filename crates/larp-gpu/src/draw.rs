@@ -13632,12 +13632,6 @@ impl State {
                     // SAFETY: `read_records_handles_uninit` initializes every element in `..n`.
                     unsafe { snapshot.sparse.set_len(n) };
                 }
-                if snapshot.entries.len() < built.entries.len() {
-                    snapshot.entries.resize(built.entries.len(), [0; 4]);
-                }
-                for (&(_, _, i), &record) in viewed.iter().zip(&snapshot.sparse) {
-                    snapshot.entries[i] = record;
-                }
             }
             let needs_own = !twins.is_empty() || !viewed.is_empty() || pack_shifts;
             let placed = built.placement(slot, at, reach, needs_own, cached_own);
@@ -13698,8 +13692,8 @@ impl State {
                     if table_plan.every_slot {
                         crate::tablefill::add(crate::tablefill::N::ByteViewsEvery, viewed.len() as u64);
                     }
-                    for &(k, kind, entry) in viewed.iter() {
-                        let record = snapshot.entries[entry];
+                    for (vi, &(k, kind, entry)) in viewed.iter().enumerate() {
+                        let record = if !captured { snapshot.sparse[vi] } else { snapshot.entries[entry] };
                         let mut word = state.view_entry(list, host, heap_key, record, kind)?;
                         if t.host.packed_shifts {
                             let sh = host.slot_shift(word);
@@ -13724,7 +13718,11 @@ impl State {
                     let records = if persistent {
                         Box::default()
                     } else {
-                        viewed.iter().map(|&(_, _, i)| (i, snapshot.entries[i])).collect()
+                        viewed
+                            .iter()
+                            .enumerate()
+                            .map(|(vi, &(_, _, i))| (i, if !captured { snapshot.sparse[vi] } else { snapshot.entries[i] }))
+                            .collect()
                     };
                     last_own = Some(((b_chunk, b_offset, table_plan_ptr), records));
                 }

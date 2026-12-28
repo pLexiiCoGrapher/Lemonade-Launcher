@@ -836,15 +836,43 @@ static SHAPE_INDEX: [std::sync::atomic::AtomicU32; SHAPES * 2] =
 /// A shape's hash: its low bits place it in a thread's [`SHAPE_NUMBERS`],
 /// its high bits in [`SHAPE_INDEX`].
 fn shape_hash(shape: &Shape) -> u64 {
-    let mut h = u64::from(shape.0);
     #[cfg(test)]
     HASH_CALLS.set(HASH_CALLS.get() + 1);
-    for pair in shape.1.chunks_exact(2).chain(shape.2.chunks_exact(2)) {
-        let words = u64::from(pair[0]) | (u64::from(pair[1]) << 32);
-        h = (h ^ words).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        h ^= h >> 29;
+    #[inline(always)]
+    fn pair(a: &[u32; 14], idx: usize) -> u64 {
+        u64::from(a[idx]) | (u64::from(a[idx + 1]) << 32)
     }
-    h
+    let a = &shape.1;
+    let b = &shape.2;
+    let mut h0 = u64::from(shape.0) ^ 0x9E37_79B9_7F4A_7C15;
+    let mut h1 = 0xBF58_476D_1CE4_E5B9u64;
+    let mut h2 = 0x94D0_49BB_1331_11EBu64;
+    let mut h3 = 0xA076_1D64_78BD_642Fu64;
+
+    h0 = (h0 ^ pair(a, 0)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h1 = (h1 ^ pair(a, 2)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h2 = (h2 ^ pair(a, 4)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h3 = (h3 ^ pair(a, 6)).wrapping_mul(0xA076_1D64_78BD_642F);
+
+    h0 = (h0 ^ pair(a, 8)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h1 = (h1 ^ pair(a, 10)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h2 = (h2 ^ pair(a, 12)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h3 = (h3 ^ pair(b, 0)).wrapping_mul(0xA076_1D64_78BD_642F);
+
+    h0 = (h0 ^ pair(b, 2)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h1 = (h1 ^ pair(b, 4)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h2 = (h2 ^ pair(b, 6)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h3 = (h3 ^ pair(b, 8)).wrapping_mul(0xA076_1D64_78BD_642F);
+
+    h0 = (h0 ^ pair(b, 10)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h1 = (h1 ^ pair(b, 12)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+
+    let mut h = h0 ^ h1 ^ h2 ^ h3;
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^ (h >> 31)
 }
 
 /// Bits of a [`SHAPE_INDEX`] entry that hold `index + 1` (up to [`SHAPES`],

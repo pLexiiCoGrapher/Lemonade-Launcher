@@ -110,7 +110,7 @@
 //! Diagnostics builds count it in the frame lines ([`report`]), with the
 //! title's premises the design rests on.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 
@@ -308,10 +308,28 @@ struct Buffer {
     sparse: Option<Arc<crate::sparse::Sparse>>,
 }
 
+const FREE_BINS: usize = 81;
+
+#[inline]
+fn size_bin(len: u32) -> usize {
+    if len <= 16 {
+        len.saturating_sub(1) as usize
+    } else {
+        let exp = 31 - len.leading_zeros();
+        if exp >= 20 {
+            FREE_BINS - 1
+        } else {
+            16 + ((exp as usize - 4) << 2) + (((len >> (exp - 2)) & 3) as usize)
+        }
+    }
+}
+
 /// Free runs and occupancy change together under STATE. Resting pieces still
 /// occupy their units until settlement. Placement never needs the sparse lock.
 struct Space {
     free: BTreeMap<u32, u32>,
+    by_bin: Box<[BTreeSet<u32>]>,
+    bin_mask: [u64; 2],
     chunk_units: u32,
     chunk_used: Vec<u32>,
     chunk_emptied_ms: Vec<u64>,
@@ -320,12 +338,75 @@ struct Space {
 impl Space {
     fn new(chunk: u64) -> Self {
         let count = (LARGE / chunk) as usize;
+        let mut by_bin = (0..FREE_BINS).map(|_| BTreeSet::new()).collect::<Vec<_>>().into_boxed_slice();
+        let mut bin_mask = [0u64; 2];
+        let b = size_bin(UNITS);
+        by_bin[b].insert(0);
+        bin_mask[b >> 6] |= 1u64 << (b & 63);
         Self {
             free: BTreeMap::from([(0, UNITS)]),
+            by_bin,
+            bin_mask,
             chunk_units: (chunk / UNIT) as u32,
             chunk_used: vec![0; count],
             chunk_emptied_ms: vec![0; count],
         }
+    }
+
+    #[inline]
+    fn index_insert(&mut self, first: u32, len: u32) {
+        let b = size_bin(len);
+        self.by_bin[b].insert(first);
+        self.bin_mask[b >> 6] |= 1u64 << (b & 63);
+    }
+
+    #[inline]
+    fn index_remove(&mut self, first: u32, len: u32) {
+        let b = size_bin(len);
+        self.by_bin[b].remove(&first);
+        if self.by_bin[b].is_empty() {
+            self.bin_mask[b >> 6] &= !(1u64 << (b & 63));
+        }
+    }
+
+    /// Lowest free offset with run length >= `n`, matching linear scan order in O(log F).
+    fn first_fit(&self, n: u32) -> Option<u32> {
+        if n == 0 {
+            return self.free.keys().next().copied();
+        }
+        let min_bin = size_bin(n);
+        let strict_start = if n <= 16 { min_bin } else { min_bin + 1 };
+        let mut best: Option<u32> = None;
+        if strict_start < FREE_BINS {
+            let mut w0 = if strict_start < 64 { self.bin_mask[0] & (!0u64 << strict_start) } else { 0 };
+            while w0 != 0 {
+                let bit = w0.trailing_zeros() as usize;
+                let cand = *self.by_bin[bit].first().expect("non-empty bin mask bit");
+                best = Some(best.map_or(cand, |prev| prev.min(cand)));
+                w0 &= w0 - 1;
+            }
+            let valid_hi = (1u64 << (FREE_BINS - 64)) - 1;
+            let shift_hi = strict_start.saturating_sub(64);
+            let mut w1 = self.bin_mask[1] & valid_hi & (!0u64 << shift_hi);
+            while w1 != 0 {
+                let bit = w1.trailing_zeros() as usize;
+                let b = 64 + bit;
+                let cand = *self.by_bin[b].first().expect("non-empty bin mask bit");
+                best = Some(best.map_or(cand, |prev| prev.min(cand)));
+                w1 &= w1 - 1;
+            }
+        }
+        if n > 16 && (self.bin_mask[min_bin >> 6] & (1u64 << (min_bin & 63))) != 0 {
+            let exact = &self.by_bin[min_bin];
+            let found = match best {
+                Some(limit) => exact.range(..limit).find(|first| self.free[first] >= n).copied(),
+                None => exact.iter().find(|first| self.free[first] >= n).copied(),
+            };
+            if let Some(first) = found {
+                return Some(first);
+            }
+        }
+        best
     }
 
     fn chunk_range(&self, c: usize) -> (u32, u32) {
@@ -339,14 +420,48 @@ impl Space {
     }
 
     fn take(&mut self, first: u32, n: u32) {
-        take_range(&mut self.free, first, n);
+        let end = if let Some(len) = self.free.remove(&first) {
+            self.index_remove(first, len);
+            first + len
+        } else {
+            let (&start, len_ref) = self.free.range_mut(..first).next_back().expect("placement in a free run");
+            let old_len = *len_ref;
+            let end = start + old_len;
+            let prefix_len = first - start;
+            *len_ref = prefix_len;
+            self.index_remove(start, old_len);
+            self.index_insert(start, prefix_len);
+            end
+        };
+        debug_assert!(first + n <= end);
+        if first + n < end {
+            let rem_at = first + n;
+            let rem_len = end - rem_at;
+            self.free.insert(rem_at, rem_len);
+            self.index_insert(rem_at, rem_len);
+        }
         self.adjust_chunks(first, n, true, 0);
     }
 
     /// A rollback passes zero so it cannot advertise a failed mapping as recent.
-    fn release(&mut self, first: u32, n: u32, now_ms: u64) {
-        give(&mut self.free, first, n);
-        self.adjust_chunks(first, n, false, now_ms);
+    fn release(&mut self, first: u32, mut n: u32, now_ms: u64) {
+        let orig_n = n;
+        if let Some(right) = self.free.remove(&(first + n)) {
+            self.index_remove(first + n, right);
+            n += right;
+        }
+        if let Some((&left, width)) = self.free.range_mut(..first).next_back()
+            && left + *width == first
+        {
+            let old_w = *width;
+            *width += n;
+            self.index_remove(left, old_w);
+            self.index_insert(left, old_w + n);
+        } else {
+            self.free.insert(first, n);
+            self.index_insert(first, n);
+        }
+        self.adjust_chunks(first, orig_n, false, now_ms);
     }
 
     fn adjust_chunks(&mut self, first: u32, n: u32, add: bool, now_ms: u64) {
@@ -600,10 +715,7 @@ impl State {
         let found = if fullest_first() {
             pick_place(spaces, n, crate::host::now_ms())
         } else {
-            spaces.find_map(|(slot, s)| {
-                let (&first, _) = s.free.iter().find(|&(_, &len)| len >= n)?;
-                Some((slot, first))
-            })
+            spaces.find_map(|(slot, s)| Some((slot, s.first_fit(n)?)))
         };
         let (slot, first) = match found {
             Some(found) => found,
@@ -1916,6 +2028,46 @@ mod tests {
         }
         assert_eq!(s.resting.len(), 2048);
         assert!(s.take_for_release(0, 3 * REACH).is_empty());
+    }
+
+    #[test]
+    fn space_first_fit_matches_linear_scan() {
+        let mut s = Space::new(CHUNK_TIGHT);
+        let mut live: Vec<(u32, u32)> = Vec::new();
+        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next_u64 = || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+
+        for step in 0..5000u32 {
+            let n = if (next_u64() & 3) == 0 {
+                (next_u64() % 4096 + 1) as u32
+            } else {
+                (next_u64() % 64 + 1) as u32
+            };
+            let linear = s.free.iter().find(|&(_, &len)| len >= n).map(|(&k, _)| k);
+            assert_eq!(s.first_fit(n), linear, "mismatch at step {step} for n={n}");
+
+            if let Some(first) = linear
+                && (live.len() < 120 || (next_u64() & 1) == 0)
+            {
+                let max_extra = s.free[&first] - n;
+                let offset = if max_extra > 0 && (next_u64() & 7) == 0 {
+                    first + ((next_u64() as u32) % max_extra)
+                } else {
+                    first
+                };
+                s.take(offset, n);
+                live.push((offset, n));
+            } else if !live.is_empty() {
+                let idx = (next_u64() as usize) % live.len();
+                let (at, len) = live.swap_remove(idx);
+                s.release(at, len, u64::from(step) + 1);
+            }
+        }
     }
 }
 

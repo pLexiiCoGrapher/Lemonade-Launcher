@@ -55,12 +55,17 @@ pub(crate) fn load_title(
 fn start_pgo_flusher() {
     unsafe extern "C" {
         fn __llvm_profile_write_file() -> i32;
+        fn __llvm_profile_reset_counters();
     }
     let _ = std::thread::Builder::new().name("pgo-flush".into()).spawn(|| {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(30));
             // SAFETY: libclang_rt.profile is linked when built with -Cprofile-generate.
             let rc = unsafe { __llvm_profile_write_file() };
+            if rc == 0 {
+                // SAFETY: reset counters after flushing so online-merged .profraw files do not accumulate and overflow u64.
+                unsafe { __llvm_profile_reset_counters() };
+            }
             tracing::info!(rc, "pgo: flushed llvm profile data");
         }
     });

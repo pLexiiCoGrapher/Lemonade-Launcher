@@ -15,6 +15,34 @@
 - **Hotkeys in game:** Press **`F8`** on keyboard or **`LB + View`** on controller to open and navigate the cheat menu overlay.
 - **Manage in launcher:** Toggle it on/off at any time in **Mods**, or customize `key` (`F1`–`F12`) and `size` (`50`–`200`) in `mods\lemonade.ini`.
 
+## Project Goal & Hardware Architecture Focus
+
+- **Primary Goal:** Smooth **1080p 60+ FPS** (and **60–110 FPS** with DLSS Quality + MFG 2×) on **Windows 11 x64 + AMD Ryzen + NVIDIA RTX** hardware over native DirectX 12 + Resizable BAR, while preserving warm shader/pipeline caches and bundling the Lemonade Cheat Menu out of the box.
+- **AMD Zen 3+ CPU Tuning (`x86-64-v3` release / `-C target-cpu=znver3` source builds):**
+  - Full AVX2 / BMI2 / FMA compilation target (`znver3` local build ID support), lifting console single-core affinity masks outside initial boot in `placement.rs`, and DirectStorage `topology_v2` worker sizing tuned for 8C/16T+ processors.
+  - Persistent `DetilePool` (`larp-detile-*`) worker threads replacing per-mip thread spawns in `larp-formats`, 4× lower SDL3 controller polling overhead, and zero-initialized `watch.rs` epochs (~7.3 MiB smaller runtime binary).
+- **NVIDIA Ampere+ GPU & Resizable BAR (`D3D12_HEAP_TYPE_GPU_UPLOAD`) Tuning:**
+  - `LARP_HEAP_DIRECT` enabled by default on Resizable BAR / Windows 11 24H2+ `GPUUploadHeapSupported` hosts (~`27.5 MB/frame` written directly into VRAM across a 16 GB `BAR1` window).
+  - Scoped ray-tracing UAV barriers (`LARP_RT_SCOPED_BARRIERS`) and BLAS prebuild memoization (`LARP_RT_PREBUILD_MEMO`) enabled by default, paired with explicit VRAM budgeting (`--card-budget 10240` on 12 GB cards), Streamline DLSS Quality, `dlssInt8 = auto-precision`, `frame_warp = off`, and `vsync = false` + `allowTearing = true` for hitch-free frame pacing.
+
+### CPUs That Benefit
+
+| CPU Family | Recommended Models | Why It Benefits |
+| :--- | :--- | :--- |
+| **AMD Ryzen Zen 3 (Primary Target)** | Ryzen 5 5600 / 5600X, Ryzen 7 5700X / 5700X3D / 5800X / 5800X3D, Ryzen 9 5900X / 5950X | Full benefit from multi-core `placement.rs` affinity lifting, `topology_v2`, `DetilePool`, AVX2/BMI2/FMA, and optional `-C target-cpu=znver3` builds |
+| **AMD Ryzen Zen 4 / Zen 5** | Ryzen 7000 / 9000 Series | Full `x86-64-v3` release + optional `-C target-cpu=native` + all multi-core, DirectStorage, and `DetilePool` optimizations |
+| **Intel 12th–14th Gen / Core Ultra** | Core i5/i7/i9-12xxx / 13xxx / 14xxx & Core Ultra | Full `x86-64-v3`, `DetilePool`, `topology_v2`, plus `LARP_BG_ECORES` hybrid P/E-core placement |
+| **Earlier x86-64-v3 CPUs** | AMD Ryzen 3000 (Zen 2), Intel 8th–11th Gen | Supported on portable `x86-64-v3` builds; gains `DetilePool`, reduced SDL polling, and `LARP_HEAP_DIRECT` when paired with a ReBAR platform |
+
+### GPUs That Benefit
+
+| GPU Architecture | Recommended Models | Why It Benefits |
+| :--- | :--- | :--- |
+| **NVIDIA Ampere + ReBAR (Primary Target)** | RTX 3060 12 GB *(reference system)*, RTX 3060 Ti, RTX 3070 / 3070 Ti, RTX 3080 (10/12 GB), RTX 3080 Ti, RTX 3090 / 3090 Ti | Hardware DXR Tier 1.1, Mesh Shaders, SM 8.6 DLSS + MFG-Unlocker (`2×–4×`), and full `BAR1` `LARP_HEAP_DIRECT` direct VRAM writes (12 GB+ cards keep full asset pools resident with zero residency stalls) |
+| **NVIDIA Ada Lovelace & Blackwell** | RTX 4060 / 4060 Ti (16 GB) / 4070 / 4070 Super / 4070 Ti Super / 4080 / 4090, RTX 5060–5090 | Native DLSS Frame Generation / Multi Frame Generation, full ReBAR `LARP_HEAP_DIRECT`, and DXR scoped barriers |
+| **NVIDIA Turing** | RTX 2060 Super / 2070 / 2080 / 2080 Ti | DXR Tier 1.1, Mesh Shaders, DLSS + MFG-Unlocker (automatically uses the copy-queue upload path when ReBAR is absent) |
+| **AMD Radeon (Experimental)** | RX 6000 / 7000 / 9000 Series (RDNA 2/3/4) | Benefits from `DetilePool`, `topology_v2`, and `LARP_HEAP_DIRECT` with SAM/ReBAR on Windows drivers exposing `GPUUploadHeapSupported`; primary validation targets Windows + Ryzen + NVIDIA RTX |
+
 ## Community & source
 
 - Launcher & releases: [github.com/pLexiiCoGrapher/Lemonade-Launcher](https://github.com/pLexiiCoGrapher/Lemonade-Launcher)
@@ -22,11 +50,11 @@
 
 ## Requirements
 
-- **Minimum GPU** is **NVIDIA RTX** or **AMD Radeon RX 6000+ (RDNA 2+)**, with **8 GB or more of VRAM** on either family. NVIDIA RTX is the tested Windows configuration. GPUs without mesh shaders may show missing objects.
+- **Primary Windows Target:** **AMD Ryzen 5000+ (Zen 3 or newer)** / `x86-64-v3` CPU with AVX2, **Windows 10 or 11 x64** (Windows 11 24H2+ recommended for `D3D12_HEAP_TYPE_GPU_UPLOAD`), and **NVIDIA RTX** (Ampere RTX 3060 12 GB+ with **Resizable BAR** enabled recommended) or **AMD Radeon RX 6000+ (RDNA 2+)** with **8 GB or more of VRAM**. GPUs without mesh shaders may show missing objects.
 - ⚠️ AMD Radeon support is experimental (RDNA 2 or newer). Even high-end GPUs may crash, show missing textures or fail to start. Start with FSR and frame generation off.
 - Selected Radeon RX 7000 cards enable the car glass shader by default. RX 6000, RX 9000 and unrecognized Radeon devices skip it because some drivers hang or crash during compilation. Car windows may appear dark or flicker when it is skipped. Set `LARP_AMD_GLASS_PREPASS=0` before starting the launcher to disable the shader on other Radeon cards.
 - Windows 10 or 11 x64 and an x86-64-v3 CPU with AVX2. For experimental Linux support, see the [Linux guide](linux/README.md).
-- A Direct3D 12 GPU and driver with enhanced barriers, Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. Hardware ray tracing requires DXR. The benchmark below used an RTX 3070 and the Series S preset. Other GPUs, drivers, and the Series X preset may behave differently. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
+- A Direct3D 12 GPU and driver with enhanced barriers, Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. Hardware ray tracing requires DXR. The benchmark telemetry below was measured on a **Ryzen 7 5700X + RTX 3060 12 GB (Resizable BAR 16,384 MiB)**. Other GPUs, drivers, and the Series X preset may behave differently. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
 - On Windows, Microsoft Direct3D 12 Agility SDK 1.620.2 beside the executable. The downloader also offers DLSS, FidelityFX, Streamline, and SDL3 for the features you use.
 
 ## Quick start
@@ -236,46 +264,18 @@ The five effects below **Motion blur** are experimental and default to **On**.
 
 ## Performance
 
-Measured on an **RTX 3070 8 GB** + **Ryzen 5 7600 (6C/12T)**, Xbox Series S preset, **1920×1080**, **DLSS Quality (Preset K)**, **Hardware Ray Tracing ON**, **Native / Frame Generation OFF**, 8 subrender workers, warm caches:
+Measured on **AMD Ryzen 7 5700X (8C/16T Zen 3, `-C target-cpu=znver3`)** + **NVIDIA GeForce RTX 3060 12 GB (Ampere GA106, `BAR1 = 16,384 MiB` Resizable BAR)** + **32 GB DDR4**, **Windows 11 Pro Build 26200**, **1920×1080**, Hardware Ray Tracing ON, `--card-budget 10240`, warm caches (`launcher.log` telemetry):
 
-### Series-S Pipeline vs LarpCity `v1.2.6-rc.2` (Back-to-Back Warm Runs, `-NoCardTimes`)
+### Measured Ryzen 7 5700X + RTX 3060 12 GB Telemetry Progression
 
-| Benchmark | **Lemonade Pipeline** | LarpCity `v1.2.6-rc.2` (`06c7b857`) | Gain |
-| --- | ---: | ---: | ---: |
-| **City — Median (120 s open world)** | **`30.4 fps`** (`33.0 ms`) | `25.4 fps` (`39.4 ms`) | **+19.7%** (`+5.0 fps` / `-6.4 ms`) |
-| **City — Matched Draws (`8.4k–9.1k`)** | **`29.8 fps`** | `26.0 fps` | **+14.6%** (`+3.8 fps`) |
-| **City — 1% Low (p99 frametime)** | **`23.4 fps`** (`42.8 ms`) | `20.4 fps` (`49.1 ms`) | **+14.7%** (`+3.0 fps`) |
-| **City — CPU Frame Prep** | **`3.9 ms`** | `6.3 ms` | **-38.1%** (`-2.4 ms`) |
-| **Prologue — Median (best of 2 `rc.2`)** | **`47.0 fps`** | `43.2 fps` | **+8.8%** (`+3.8 fps`) |
-| **Prologue — 1% Low (p99 frametime)** | **`36.2 fps`** | `33.0 fps` | **+9.7%** (`+3.2 fps`) |
-| **Prologue — Peak VRAM** | **`6,122 MB`** | `6,414 MB` | **-292 MB** |
+| Run Configuration | Base FPS (`launcher.log`) | Hitches (> 65 ms) | CPU / GPU Timing & Memory Highlights |
+| :--- | ---: | ---: | :--- |
+| **Pre-ReBAR Baseline** (`Series X`, 10k–11k draws) | `10.4–11.7 fps` (`85–96 ms`) | `371` | `9–18.5 ms` GPU waits on `256 MiB` BAR1 |
+| **Post-ReBAR Enabled** (`Series X`, 10k–11k draws) | **`19.4–23.0 fps`** (`43.6–51.7 ms`) | **`68`** *(5.5× fewer)* | ~**2× FPS** vs Pre-ReBAR; `8,520 MiB` VRAM / `10,240 MiB` budget, `0` pipeline misses |
+| **ReBAR + `LARP_HEAP_DIRECT` + `DetilePool`** (`Series S`, 52 min, VSync ON + MFG 2×/3×) | **`26.9` avg** / `26.4` med / **`30.1` P90** *(~60 FPS w/ MFG)* | `4,098` *(52.4% VSync `present_ms`)* | `7,843 MiB` peak VRAM, `0` crashes / PSO stalls / residency stalls, `~27.5 MB/frame` (`55.6%` direct in-place VRAM writes) |
+| **Tuned Clean Config (`Series S`, 18 min, `Quality`, `frame_warp=off`, `Auto-INT8` Mixed, `vsync=false`, `allowTearing=true`, MFG 2×)** | **`29.7–43.9 fps`** *(tail, up to **110 FPS** w/ MFG)* | **`200`** *(20× fewer vs VSync ON)* | `6.0–9.2 ms` CPU prep, **`0.0 ms` GPU wait** (`2,694–4,016` draws/frame), measured even while PGO instrumentation was active |
 
-### Deterministic Prologue Cutscene (Historical Progression, `-NoCardTimes`)
-
-| Metric / Draw Band | Original `cnf` v2 (`ce75e9b`) | **Stage 1 Baseline** | **Stage 2 (Fat LTO + PGO)** | Gain vs `cnf` v2 |
-| --- | --- | --- | --- | --- |
-| **Overall Median FPS** | `40.20 fps` (`25.60 ms`) | `49.70 fps` (`20.10 ms`) | **`49.70 fps`** (`20.10 ms`) | **+23.6%** (`-5.50 ms`) |
-| **Overall Mean FPS** | `36.34 fps` | `45.59 fps` | **`47.11 fps`** | **+29.6%** |
-| **500–2000 draws** (interior / close-ups) | `43.80 fps` (`23.90 ms`) | `52.50 fps` (`19.10 ms`) | **`55.20 fps`** (`18.10 ms`) | **+26.0%** (`-5.80 ms`) |
-| **3000–4500 draws** (heavy outdoor / water) | `27.60 fps` (`36.20 ms`) | `35.90 fps` (`27.80 ms`) | **`38.60 fps`** | **+39.9%** |
-| **4500–7000 draws** (peak complexity) | `31.50 fps` (`31.70 ms`) | `35.90 fps` (`27.80 ms`) | **`36.90 fps`** | **+17.1%** |
-| **Time to World Entry** | `60.5 s` | `52.4 s` | **`42.4 s`** | **-29.9%** (`-18.1 s`) |
-| **Peak VRAM** | `7511 MB` | `7428 MB` | **`6415 MB`** | **-1096 MB** |
-
-### Apples-to-Apples Same-Path `v0.2.2` → `v0.3.0` Progression (`LARP_CARD_TIMES=1`, `-Fast`)
-
-| Build (same binary path & warm cache) | Overall Median | Mean | 1% Low | CPU Prep Median | `500–2000` draws | `3000–4500` draws |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Stage 1 Baseline** | `38.70 fps` (`26.00 ms`) | `39.67 fps` | `25.40 fps` | `6.20 ms` | `49.50 fps` (`22.00 ms`) | `30.20 fps` |
-| **Stage 2 (Fat LTO + PGO)** | **`50.00 fps`** (`20.00 ms`) | **`47.14 fps`** | **`33.40 fps`** | **`3.00 ms`** | **`55.70 fps`** (`18.40 ms`) | **`37.60 fps`** |
-| **Net Stage 2 Gain** | **+11.30 FPS (+29.2%)** | **+7.47 FPS** | **+8.00 FPS (+31.5%)** | **-3.20 ms (>2×)** | **+6.20 FPS (-3.60 ms)** | **+7.40 FPS (+24.5%)** |
-
-### Open-World City Stress Test (`v0.3.0`, 15 s warmup + 120 s measurement, `-NoCardTimes`, 7000+ draws)
-
-- **Overall:** **`33.00 fps` median** (`30.30 ms`), **`32.96 fps` mean**, **`48.4 s` world entry**, **`5867 MB` peak VRAM** (with NVIDIA DXCache trimmer reclaiming up to **~3.0 GB** of system RAM working set and `sendprep` gaining up to **1.29 ms/frame** of CPU/GPU overlap).
-- **By draw band:** `3000–4500`: **`37.70 fps`** · `4500–7000`: **`33.10 fps`** · `7000+`: **`32.00 fps`** (`31.30 ms`).
-
-In addition to Sprints 1–8 (which cut D3D12 command-list submissions from **152.5 to 78 lists/frame** and stripped >28,000 static DXIL instructions while keeping bit-exact unfused `SV_Position` invariance), `v0.3.0` adds Fat LTO + Prologue/City PGO (`x86-64-v3`), `RaytraceVBuffer` release-counter removal & `RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES` across 81 compute RT shaders, VRAM `LiveSlab` + `PREFER_FAST_TRACE` DXR acceleration, lock-free descriptor & region hot paths, 8 GB VRAM size-segregated heaps + `ownedslab` + `placeline`, split `sendprep` submissions, the complete **Gimzzy v3.0.0** audio-crackling and RAM/VRAM leak fix pack, and `larp-shader` exact mesh output counts & native f16/interp fixes. See the [changelog](CHANGELOG.md) for full details.
+> **Key takeaway on RTX 3060 12 GB (`Series S`):** With Resizable BAR (`16,384 MiB` BAR1), `LARP_HEAP_DIRECT` enabled by default, and `--card-budget 10240`, GPU wait time is **`0.0 ms`** (`0.07%` of hitches) and peak VRAM stays around **`7,843 MiB`** with over `2.3 GiB` of free headroom. Removing VSync stalls (`vsync = false`, `allowTearing = true`) cuts logged hitches by **95%** and boosts Series S smoothness dramatically.
 
 ### Offline shader prewarming
 

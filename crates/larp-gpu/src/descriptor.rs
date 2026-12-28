@@ -2170,7 +2170,17 @@ fn read_records_batch<T, O>(
     assert_eq!(entries.len(), out.len());
     static SINGLE_PASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if entries.len() <= 1 || *SINGLE_PASS.get_or_init(|| {
-        std::env::var_os("LARP_DESCRIPTOR_SINGLE_PASS").is_some_and(|v| v == "1")
+        let val = std::env::var("LARP_DESCRIPTOR_SINGLE_PASS").ok();
+        #[cfg(target_arch = "x86_64")]
+        {
+            !val.as_deref().is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")
+            })
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            val.as_deref().is_some_and(|v| v.trim() == "1")
+        }
     }) {
         return read_records_single_pass(entries, out, handle_of, read, pack);
     }

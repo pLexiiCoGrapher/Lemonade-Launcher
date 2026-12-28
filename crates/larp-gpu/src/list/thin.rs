@@ -3114,7 +3114,7 @@ pub fn set_stream_topology(physical: usize, background: usize) {
 
 fn cap_16t() -> bool {
     static CAP: OnceLock<bool> = OnceLock::new();
-    *CAP.get_or_init(|| opt_in_flag(std::env::var("LARP_THIN_CAP_16T").ok().as_deref()))
+    *CAP.get_or_init(|| default_on_flag(std::env::var("LARP_THIN_CAP_16T").ok().as_deref()))
 }
 
 fn threads_for(logical: usize, physical: usize, explicit: Option<usize>, cap_16t: bool) -> usize {
@@ -5793,7 +5793,7 @@ mod scheduler_tests {
                 }
             }
         }
-        assert_eq!(cap_16t(), opt_in_flag(std::env::var("LARP_THIN_CAP_16T").ok().as_deref()));
+        assert_eq!(cap_16t(), default_on_flag(std::env::var("LARP_THIN_CAP_16T").ok().as_deref()));
         assert!(can_shed(12, 6, 0));
         assert!(!can_shed(16, 8, 0));
         assert!(!can_shed(12, 6, 2));

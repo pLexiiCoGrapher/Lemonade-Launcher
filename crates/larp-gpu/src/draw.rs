@@ -3131,7 +3131,11 @@ fn promoted_stage_cache_enabled() -> bool {
 pub(crate) fn promoted_content_replay_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     promoted_stage_cache_enabled()
-        && *ON.get_or_init(|| std::env::var("LARP_PROMOTED_CONTENT_REPLAY").is_ok_and(|s| s.trim() == "1"))
+        && *ON.get_or_init(|| {
+            !std::env::var("LARP_PROMOTED_CONTENT_REPLAY").ok().as_deref().is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")
+            })
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11864,12 +11868,14 @@ impl State {
             && !crate::regions::in_execute_read(address as usize, size as usize)
     }
 
-    /// Opt-in (`LARP_CBV_SCRATCH_REUSE=1`) until route benchmarks and the
-    /// visual gate confirm cross-epoch CBV scratch revalidation.
+    /// Default ON (`LARP_CBV_SCRATCH_REUSE=0`/`off` opts out): cross-epoch CBV
+    /// scratch revalidation across indirect epochs.
     fn cbv_scratch_reuse_enabled() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ON.get_or_init(|| {
-            let on = std::env::var("LARP_CBV_SCRATCH_REUSE").is_ok_and(|v| v.trim() == "1");
+            let on = !std::env::var("LARP_CBV_SCRATCH_REUSE").ok().as_deref().is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")
+            });
             tracing::info!(on, "perf: revalidate deferred CBV scratch across indirect epochs (LARP_CBV_SCRATCH_REUSE)");
             on
         })

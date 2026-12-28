@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2 — 2026-12-28
+
+Runtime performance defaults, cheat detour resilience, and PGO tooling fix:
+
+- **Direct GPU heap uploads by default**: Enable `LARP_HEAP_DIRECT` automatically on Resizable BAR / Windows 11 `GPUUploadHeapSupported` hosts (opt out with `=0`/`off`/`false`/`no`), cutting GPU memory upload copy overhead.
+- **Persistent texture detiling pool**: Replace per-large-mip `std::thread::scope` spawns in `larp-formats` with a reusable `DetilePool` (`larp-detile-*` workers) with panic propagation.
+- **Cheat menu & built-in cheat hardening**: Keep cheat hooks active when un-suspendable OS/driver threads return `SuspendThread == u32::MAX` or `GetThreadContext == 0`, and sync `random_outfit` bounds checks plus `clear_cached_entities()` panic cleanup to `apps/larp/src/cheats.rs`.
+- **PGO profiler fix**: Reset LLVM counters (`__llvm_profile_reset_counters()`) after periodic `__llvm_profile_write_file()` flushes in `apps/larp/src/run.rs` (`--features pgo-flush`) so online-merged `.profraw` counters do not overflow `u64`.
+
 ## 1.0.1 — 2026-12-28
 
 Audit hardening, Ryzen Zen 3 / NVIDIA Ampere performance optimizations, and full repository cleanup:

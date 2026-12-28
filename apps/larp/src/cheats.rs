@@ -976,13 +976,33 @@ impl At {
             tracing::warn!(added, "cheats: random dress set: the title refused the preset; left alone");
             return;
         }
-        resolve(h, ped, 0, 0, 0, 0);
+        if resolve(h, ped, 0, 0, 0, 0) == 0 {
+            release(h);
+            tracing::warn!("cheats: random dress set: resolve failed; left alone");
+            return;
+        }
 
         // The title's reference to an entity: its place in the pool and that place's generation.
         let pool = unsafe { read_unaligned::<usize>(self.ptr(g.entity_pool)) };
-        let place = unsafe { (ped - read_unaligned::<usize>(pool)) / read_unaligned::<u32>(pool + 8) as usize };
+        let (pool_base, stride, gen_array) = if pool == 0 {
+            (0, 0, 0)
+        } else {
+            unsafe {
+                (
+                    read_unaligned::<usize>(pool),
+                    read_unaligned::<u32>(pool + 8) as usize,
+                    read_unaligned::<usize>(pool + 0x28),
+                )
+            }
+        };
+        if pool_base == 0 || ped < pool_base || stride == 0 || gen_array == 0 {
+            release(h);
+            tracing::warn!("cheats: random dress set: invalid entity pool; left alone");
+            return;
+        }
+        let place = (ped - pool_base) / stride;
         let place = place & ENTITY_ID_INDEX_MASK as usize;
-        let generation = unsafe { read_unaligned::<u32>(read_unaligned::<usize>(pool + 0x28) + place * 4) };
+        let generation = unsafe { read_unaligned::<u32>(gen_array + place * 4) };
         let on_ready = [(generation & !ENTITY_ID_INDEX_MASK) | place as u32, h];
         let ready = TitleCallback {
             context: on_ready.as_ptr() as usize,
@@ -1679,6 +1699,24 @@ fn probe_tick(at: &At) {
     }
 }
 
+fn clear_cached_entities() {
+    if PLAYER_PED.load(Ordering::Relaxed) != 0
+        || PLAYER_VEH.load(Ordering::Relaxed) != 0
+        || PLAYER_HEALTH_BAR.load(Ordering::Relaxed) != 0
+        || PLAYER_VEH_BODY.load(Ordering::Relaxed) != 0
+    {
+        PLAYER_PED.store(0, Ordering::Release);
+        PLAYER_VEH.store(0, Ordering::Release);
+        PLAYER_HEALTH_BAR.store(0, Ordering::Release);
+        for held in &HELD_BARS {
+            held.store(0, Ordering::Release);
+        }
+        PLAYER_VEH_HEALTH_BAR.store(0, Ordering::Release);
+        PLAYER_VEH_HEALTH_BAR_57.store(0, Ordering::Release);
+        PLAYER_VEH_BODY.store(0, Ordering::Release);
+    }
+}
+
 /// Runs once per in-game frame on the title's main update thread (from
 /// `hooks::ingame_ticking`) to refresh cached local-player pointers, sync native
 /// invincibility proofs, and drain queued cheat actions safely.
@@ -1704,17 +1742,7 @@ pub fn tick() {
         && !needs_vehicle_settle
         && !PAYMENT_AWAITED.load(Ordering::Acquire)
     {
-        if PLAYER_PED.load(Ordering::Relaxed) != 0 || PLAYER_VEH.load(Ordering::Relaxed) != 0 {
-            PLAYER_PED.store(0, Ordering::Release);
-            PLAYER_VEH.store(0, Ordering::Release);
-            PLAYER_HEALTH_BAR.store(0, Ordering::Release);
-            for held in &HELD_BARS {
-                held.store(0, Ordering::Release);
-            }
-            PLAYER_VEH_HEALTH_BAR.store(0, Ordering::Release);
-            PLAYER_VEH_HEALTH_BAR_57.store(0, Ordering::Release);
-            PLAYER_VEH_BODY.store(0, Ordering::Release);
-        }
+        clear_cached_entities();
         return;
     }
 

@@ -1649,6 +1649,7 @@ export default {
   "Stop": "停止",
   "Stop Lemonade before installing an update.": "请先停止 Lemonade，再安装更新。",
   "Stop the current operation before changing mods.": "请先停止当前操作，再更改模组。",
+  "Stop the current operation before closing Lemonade.": "请先停止当前操作，再关闭 Lemonade。",
   "Stopping…": "正在停止…",
   "Strafe or steer left.": "向左侧移或转向。",
   "Strafe or steer right.": "向右侧移或转向。",

@@ -705,7 +705,10 @@ async function closeAfterSaving(): Promise<void> {
     }
     if (updateLocksClose()) return
     closeFlushFailed = false
-    await invoke<boolean>('finish_close')
+    const closed = await invoke<boolean>('finish_close')
+    if (closed === false) {
+      setNotice(t('Stop the current operation before closing Lemonade.'), true)
+    }
   } catch (error) {
     closeFlushFailed = true
     setNotice(error, true)
@@ -1027,7 +1030,7 @@ function mountShell(): void {
           </button>
           <button type="button" class="rail-link cheat-menu" data-action="open-link" data-link="cheat-menu" aria-label="${tx('Lemonade Menu')}" title="${tx('Open Lemonade Cheat Menu on GitHub')}">
             <span class="rail-link-icon">${icons.mods}</span>
-            <span class="rail-link-text"><strong>${tx('Lemonade Menu')}</strong><small>${tx('F8 Cheat Menu')}</small></span>
+            <span class="rail-link-text"><strong>${tx('Lemonade Menu')}</strong><small id="cheat-menu-key">${esc(tx('F8 Cheat Menu').replace(/\bF8\b/g, state.mods?.cheatMenuKey || state.boot?.cheatMenuKey || 'F8'))}</small></span>
           </button>
         </div>
       </header>

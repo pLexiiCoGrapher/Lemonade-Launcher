@@ -89,31 +89,74 @@ pub(crate) fn existing_subdir(dir: &Path, name: &str) -> Option<PathBuf> {
     (sub.is_absolute() && sub.is_dir()).then_some(sub)
 }
 
-pub(crate) fn save_candidates() -> Vec<(PathBuf, String)> {
-    use std::fs;
-    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        candidates.push((local.join("larp").join("data"), "LarpCity (AppData)".into()));
-        for entry in fs::read_dir(&local).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if !(name.contains("larp") || name.contains("americas") || name.contains("gta")) {
-                continue;
-            }
-            for sub in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
-                candidates.push((
-                    sub.path().join("data"),
-                    entry.file_name().to_string_lossy().into_owned(),
-                ));
-                for deeper in fs::read_dir(sub.path()).into_iter().flatten().flatten() {
-                    candidates.push((
-                        deeper.path().join("data"),
-                        entry.file_name().to_string_lossy().into_owned(),
-                    ));
-                }
+fn collect_vendor_save_dirs(root: &Path, candidates: &mut Vec<(PathBuf, String)>) {
+    for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if !(name.contains("lemonade")
+            || name.contains("larp")
+            || name.contains("americas")
+            || name.contains("gta"))
+        {
+            continue;
+        }
+        let label = entry.file_name().to_string_lossy().into_owned();
+        candidates.push((entry.path().join("data"), label.clone()));
+        for sub in std::fs::read_dir(entry.path()).into_iter().flatten().flatten() {
+            candidates.push((sub.path().join("data"), label.clone()));
+            for deeper in std::fs::read_dir(sub.path()).into_iter().flatten().flatten() {
+                candidates.push((deeper.path().join("data"), label.clone()));
             }
         }
     }
+}
+
+fn save_candidates_in(local: Option<&Path>, roaming: Option<&Path>) -> Vec<(PathBuf, String)> {
+    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
+    if let Some(roaming) = roaming {
+        candidates.push((
+            roaming.join("app.plexiicographer.lemonade").join("data"),
+            "Lemonade (AppData)".into(),
+        ));
+    }
+    if let Some(local) = local {
+        candidates.push((local.join("larp").join("data"), "LarpCity (AppData)".into()));
+    }
+    for root in [roaming, local].into_iter().flatten() {
+        collect_vendor_save_dirs(root, &mut candidates);
+    }
     candidates
+}
+
+pub(crate) fn save_candidates() -> Vec<(PathBuf, String)> {
+    let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let roaming = env::var_os("APPDATA").map(PathBuf::from);
+    save_candidates_in(local.as_deref(), roaming.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_candidates_include_roaming_lemonade_and_local_larp() {
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path().join("Local");
+        let roaming = temp.path().join("Roaming");
+        std::fs::create_dir_all(roaming.join("app.plexiicographer.lemonade").join("data")).unwrap();
+        std::fs::create_dir_all(roaming.join("Custom-Lemonade-Install").join("data")).unwrap();
+        std::fs::create_dir_all(local.join("larp").join("data")).unwrap();
+
+        let found = save_candidates_in(Some(&local), Some(&roaming));
+        assert!(found.iter().any(|(p, l)| {
+            p == &roaming.join("app.plexiicographer.lemonade").join("data") && l == "Lemonade (AppData)"
+        }));
+        assert!(found.iter().any(|(p, _)| {
+            p == &roaming.join("Custom-Lemonade-Install").join("data")
+        }));
+        assert!(found.iter().any(|(p, l)| {
+            p == &local.join("larp").join("data") && l == "LarpCity (AppData)"
+        }));
+    }
 }
 
 pub(crate) fn base_dir(

@@ -155,6 +155,7 @@ export interface Bootstrap {
   firstRun: boolean
   appVersion: string
   systemLanguage: string | null
+  cheatMenuKey?: string
   config: Config
   configPath: string
   defaultLaunch: LaunchOptions

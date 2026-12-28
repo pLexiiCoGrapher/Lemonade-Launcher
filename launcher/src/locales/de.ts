@@ -1512,6 +1512,7 @@ export default {
   "Stop": "Stopp",
   "Stop Lemonade before installing an update.": "Beende Lemonade, bevor du ein Update installierst.",
   "Stop the current operation before changing mods.": "Stoppe den laufenden Vorgang, bevor du Mods änderst.",
+  "Stop the current operation before closing Lemonade.": "Stoppe den laufenden Vorgang, bevor du Lemonade schließt.",
   "Stopping…": "Wird beendet…",
   "Strafe or steer left.": "Seitwärtsschritt nach links oder nach links lenken.",
   "Strafe or steer right.": "Seitwärtsschritt nach rechts oder nach rechts lenken.",

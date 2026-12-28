@@ -1425,6 +1425,7 @@ export default {
   "Stop": "停止",
   "Stop Lemonade before installing an update.": "更新をインストールする前に Lemonade を停止してください。",
   "Stop the current operation before changing mods.": "MOD を変更する前に、現在の操作を停止してください。",
+  "Stop the current operation before closing Lemonade.": "Lemonade を閉じる前に、現在の操作を停止してください。",
   "Stopping…": "停止しています…",
   "Stream Budget": "ストリーミング予算",
   "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).": "ストリーミングするテクスチャを、すべての距離でタイトルの要求より 1～2 段階粗くします。1 段階下げるごとに、最も近いテクスチャのカード上のメモリが約 4 分の 3 減ります。メモリが埋まってしまうカード向けです (F9 パネルの VRAM 行)。",

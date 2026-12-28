@@ -1659,6 +1659,7 @@ export default {
   "Stop": "중지",
   "Stop Lemonade before installing an update.": "업데이트를 설치하기 전에 먼저 Lemonade를 종료하세요.",
   "Stop the current operation before changing mods.": "모드를 변경하려면 먼저 진행 중인 작업을 중지하세요.",
+  "Stop the current operation before closing Lemonade.": "Lemonade를 닫기 전에 진행 중인 작업을 중지하세요.",
   "Stopping…": "중지 중…",
   "Strafe or steer left.": "왼쪽으로 이동하거나 조향합니다.",
   "Strafe or steer right.": "오른쪽으로 이동하거나 조향합니다.",

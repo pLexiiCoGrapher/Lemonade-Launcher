@@ -1689,6 +1689,7 @@ export default {
   "Stop Lemonade before installing an update.": "Остановите Lemonade перед установкой обновления.",
   "Stop the current Lemonade operation before installing runtimes": "Завершите текущую операцию Lemonade перед установкой компонентов",
   "Stop the current operation before changing mods.": "Перед изменением модов остановите текущую операцию.",
+  "Stop the current operation before closing Lemonade.": "Перед закрытием Lemonade остановите текущую операцию.",
   "Stopping lemonade.exe": "Остановка lemonade.exe",
   "Stopping…": "Остановка…",
   "Strafe or steer left.": "Шаг или поворот влево.",

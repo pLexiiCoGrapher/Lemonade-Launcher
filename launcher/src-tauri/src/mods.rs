@@ -22,6 +22,7 @@ pub struct ModList {
     pub vise: Option<Vise>,
     pub no_mods: bool,
     pub warnings: Vec<String>,
+    pub cheat_menu_key: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -661,6 +662,49 @@ fn vise(config: &Config, warnings: &mut Vec<String>) -> Result<Option<Vise>> {
     }))
 }
 
+fn parse_cheat_menu_key(ini: &str) -> Option<String> {
+    if ini.contains('\0') {
+        return None;
+    }
+    for raw in ini.trim_start_matches('\u{feff}').lines() {
+        let line = raw
+            .split([';', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_ascii();
+        if line.is_empty() || line.starts_with('[') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !key.trim_ascii().eq_ignore_ascii_case("key") {
+            continue;
+        }
+        let value = value.trim_ascii().to_ascii_uppercase();
+        if let Some(rest) = value.strip_prefix('F')
+            && let Ok(n) = rest.parse::<u8>()
+            && (1..=12).contains(&n)
+        {
+            return Some(value);
+        }
+    }
+    None
+}
+
+pub fn cheat_menu_key(config: &Config) -> String {
+    runner(config)
+        .ok()
+        .and_then(|dir| {
+            read_optional(&dir.join("mods").join("lemonade.ini"), 64 * 1024)
+                .ok()
+                .flatten()
+        })
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|text| parse_cheat_menu_key(&text))
+        .unwrap_or_else(|| "F8".to_owned())
+}
+
 pub fn list(config: &Config) -> ModList {
     let mut warnings = Vec::new();
     let folders = native_folders(config, extra_dir(config), &mut warnings);
@@ -679,6 +723,7 @@ pub fn list(config: &Config) -> ModList {
         vise,
         warnings,
         no_mods: env::var("LARP_NO_MODS").is_ok_and(|s| s.trim() == "1"),
+        cheat_menu_key: cheat_menu_key(config),
     }
 }
 
@@ -1230,6 +1275,19 @@ mod tests {
         assert!(open_target(c, "scripts").is_err());
         assert!(!outside.join("nested").exists());
         assert_eq!(fs::read(&file)?, b"keep");
+        Ok(())
+    }
+
+    #[test]
+    fn cheat_menu_key_reads_lemonade_ini_and_defaults_to_f8() -> Result<()> {
+        let f = Fixture::new();
+        assert_eq!(cheat_menu_key(&f.config), "F8");
+        fs::create_dir_all(f.root.join("mods"))?;
+        fs::write(f.root.join("mods/lemonade.ini"), "\u{feff}; comment\nkey = f9 # inline\nsize = 100\n")?;
+        assert_eq!(cheat_menu_key(&f.config), "F9");
+        assert_eq!(list(&f.config).cheat_menu_key, "F9");
+        fs::write(f.root.join("mods/lemonade.ini"), "key = F99\n")?;
+        assert_eq!(cheat_menu_key(&f.config), "F8");
         Ok(())
     }
 }

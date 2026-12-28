@@ -14,6 +14,7 @@ export interface ModList {
   noMods: boolean
   warnings: string[]
   vise: Vise | null
+  cheatMenuKey?: string
 }
 
 // Each row is bound to the exact file shown. A rescan or reordering never
@@ -43,6 +44,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
   const disabled = nativeOff || list.noMods
   const paused = t('Inactive')
   const conflict = t('File conflict')
+  const cheatKey = list.cheatMenuKey || 'F8'
   const native = list.folders.map(dir => {
     const kind = dir.default ? 'default' : 'extra'
     const title = dir.fromEnv ? 'LARP_MODS_DIR' : dir.default ? t('Mods folder') : t('Extra mods folder')
@@ -59,7 +61,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
             : file.viaViceHook
               ? 'ViceHook'
               : isLemonade
-                ? t('Lemonade Cheat Menu · F8 / LB+View')
+                ? t('Lemonade Cheat Menu · F8 / LB+View').replace(/\bF8\b/g, cheatKey)
                 : ''
       return row(file.name, { kind: 'file', path: file.path }, file.enabled, note, file.conflict)
     }).join('')
@@ -116,7 +118,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
     </div>
     <aside class="side-card">
       <h2>${esc(t('Lemonade Cheat Menu'))}</h2>
-      <p>${esc(t('Status: {0}. Press F8 or LB + View in-game. Configure key & size in mods\\lemonade.ini.', lemonadeState))}</p>
+      <p>${esc(t('Status: {0}. Press F8 or LB + View in-game. Configure key & size in mods\\lemonade.ini.', lemonadeState).replace(/\bF8\b/g, cheatKey))}</p>
       <button type="button" class="btn" data-action="open-link" data-link="cheat-menu">${esc(t('Lemonade Menu'))}</button>
       <h2>${esc(t('Add a mod'))}</h2>
       <p>${esc(t('Only add mods you trust. Copy .dll or .asi files directly into the mods folder.'))}</p>

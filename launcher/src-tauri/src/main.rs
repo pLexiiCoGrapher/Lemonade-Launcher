@@ -28,8 +28,8 @@ mod tests_contract;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex, MutexGuard, atomic::Ordering},
-    time::{Duration, Instant},
+    sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicBool, Ordering}},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -49,6 +49,7 @@ struct Launcher {
     session: Arc<Mutex<quick_play::Session>>,
     runner: process::Runner,
     benchmark: Arc<benchmark::Control>,
+    config_unreadable: Arc<AtomicBool>,
 }
 
 impl Launcher {
@@ -63,6 +64,7 @@ impl Launcher {
             session: Arc::default(),
             runner: process::Runner::default(),
             benchmark: Arc::default(),
+            config_unreadable: Arc::default(),
         }
     }
 }
@@ -133,6 +135,7 @@ struct Bootstrap {
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
     startup_status: Option<serde_json::Value>,
+    cheat_menu_key: String,
 }
 
 #[tauri::command]
@@ -145,6 +148,49 @@ async fn bootstrap(state: State<'_, Launcher>) -> Reply<Bootstrap> {
 
 fn load_bootstrap(state: &Launcher) -> Reply<Bootstrap> {
     load_when_available(state, || {})
+}
+
+fn backup_unreadable_config(base: &Path) -> Result<Option<PathBuf>> {
+    let src = base.join("launcher-config.json");
+    match fs::symlink_metadata(&src) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("Checking {}", src.display())),
+    }
+    let primary = base.join("launcher-config.json.bak");
+    let dst = if fs::symlink_metadata(&primary).is_err() {
+        primary
+    } else {
+        let unix_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut candidate = base.join(format!("launcher-config.backup-{unix_secs}.json"));
+        let mut n = 1usize;
+        while fs::symlink_metadata(&candidate).is_ok() {
+            candidate = base.join(format!("launcher-config.backup-{unix_secs}-{n}.json"));
+            n += 1;
+        }
+        candidate
+    };
+    fs::copy(&src, &dst)
+        .with_context(|| format!("Backing up {} to {}", src.display(), dst.display()))?;
+    Ok(Some(dst))
+}
+
+fn ensure_unreadable_config_backed_up(state: &Launcher) -> Reply<()> {
+    if !state.config_unreadable.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    match backup_unreadable_config(&state.base) {
+        Ok(_) => {
+            state.config_unreadable.store(false, Ordering::Release);
+            Ok(())
+        }
+        Err(error) => Err(format!(
+            "Refusing to overwrite unreadable launcher-config.json because backup failed: {error:#}"
+        )),
+    }
 }
 
 fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootstrap> {
@@ -161,14 +207,36 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
     let config_path = state.base.join("launcher-config.json");
     let first_run = first_run::no_config(&config_path);
     let (config, notice) = match Config::load(&state.base) {
-        Ok(config) => (config, None),
-        Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
+        Ok(config) => {
+            state.config_unreadable.store(false, Ordering::Release);
+            (config, None)
+        }
+        Err(error) => {
+            let notice = match backup_unreadable_config(&state.base) {
+                Ok(Some(backup)) => {
+                    state.config_unreadable.store(false, Ordering::Release);
+                    format!("{error:#} (saved a backup to {})", backup.display())
+                }
+                Ok(None) => {
+                    state.config_unreadable.store(false, Ordering::Release);
+                    format!("{error:#}")
+                }
+                Err(backup_error) => {
+                    state.config_unreadable.store(true, Ordering::Release);
+                    format!(
+                        "{error:#} (could not back up existing file: {backup_error:#}; saving is blocked until it can be read)"
+                    )
+                }
+            };
+            (Config::initial(&state.base), Some(notice))
+        }
     };
     Ok(Bootstrap {
         platform: platform::capabilities(&state.base, &config),
         first_run: first_run && notice.is_none(),
         app_version: updater::CURRENT_VERSION.to_owned(),
         system_language: config::system_language(),
+        cheat_menu_key: mods::cheat_menu_key(&config),
         config,
         config_path,
         default_launch: LaunchOptions::default(),
@@ -359,6 +427,7 @@ fn save_config(
     config: Config,
 ) -> Reply<()> {
     let _lock = settings_write(&state.settings_io)?;
+    ensure_unreadable_config_backed_up(&state)?;
     reply(platform::ready(&state.base).and_then(|_| config.save(&state.base)))?;
     memory.set_enabled(config.remember_window_state);
     window_state::sync_windows_chrome(&app, &config.theme);
@@ -375,6 +444,7 @@ fn edit_profile(
     if state.runner.busy() {
         return Err("profile-busy".into());
     }
+    ensure_unreadable_config_backed_up(&state)?;
     reply(platform::ready(&state.base))?;
     profiles::edit(&state.base, config, action).map_err(|error| error.to_string())
 }
@@ -1202,4 +1272,39 @@ async fn save_benchmark_report(app: AppHandle, png: Vec<u8>) -> Reply<bool> {
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[test]
+fn corrupt_config_is_backed_up_before_saving_defaults() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = Launcher::new(temp.path().to_owned());
+    let path = state.base.join("launcher-config.json");
+    let broken = br#"{ "not": "valid", "#;
+    fs::write(&path, broken).unwrap();
+
+    let boot = load_bootstrap(&state).unwrap();
+    assert!(boot.notice.as_deref().is_some_and(|n| n.contains("saved a backup to")));
+    let backup = state.base.join("launcher-config.json.bak");
+    assert_eq!(fs::read(&backup).unwrap(), broken);
+    assert!(!state.config_unreadable.load(Ordering::Acquire));
+
+    // A second corrupt file creates a distinct timestamped backup instead of overwriting `.bak`.
+    fs::write(&path, br#"{ "second": "#).unwrap();
+    let boot2 = load_bootstrap(&state).unwrap();
+    assert!(boot2.notice.as_deref().is_some_and(|n| n.contains("launcher-config.backup-")));
+    assert_eq!(fs::read(&backup).unwrap(), broken);
+}
+
+#[test]
+fn unreadable_config_flag_backs_up_before_overwrite() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = Launcher::new(temp.path().to_owned());
+    let path = state.base.join("launcher-config.json");
+    let original = br#"corrupt"#;
+    fs::write(&path, original).unwrap();
+    state.config_unreadable.store(true, Ordering::Release);
+
+    ensure_unreadable_config_backed_up(&state).unwrap();
+    assert_eq!(fs::read(state.base.join("launcher-config.json.bak")).unwrap(), original);
+    assert!(!state.config_unreadable.load(Ordering::Acquire));
 }

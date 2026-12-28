@@ -1,4 +1,5 @@
 import { setNotice } from '../feedback'
+import { t } from '../i18n'
 import { renderMods, type ModChange, type ModList } from '../mods'
 import { saveConfig } from '../persistence'
 import { el, isBusyProcess } from '../render'
@@ -19,6 +20,8 @@ async function refreshMods(): Promise<void> {
     const next = await invoke<ModList>('list_mods', { config: state.config })
     if (id !== state.modsRequest || root !== state.config.paths.larpExe || extra !== state.config.paths.modsDir) return
     state.mods = next
+    const keyEl = el('cheat-menu-key')
+    if (keyEl) keyEl.textContent = t('F8 Cheat Menu').replace(/\bF8\b/g, next.cheatMenuKey || state.boot?.cheatMenuKey || 'F8')
     if (state.tab === 'Mods') views.renderPane()
   } catch (error) {
     if (id === state.modsRequest && state.tab === 'Mods') setNotice(error, true)

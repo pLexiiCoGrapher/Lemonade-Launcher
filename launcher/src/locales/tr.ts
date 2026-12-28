@@ -1512,6 +1512,7 @@ export default {
   "Stop": "Durdur",
   "Stop Lemonade before installing an update.": "Güncelleme yüklemeden önce Lemonade'yı durdurun.",
   "Stop the current operation before changing mods.": "Modları değiştirmeden önce devam eden işlemi durdurun.",
+  "Stop the current operation before closing Lemonade.": "Lemonade'i kapatmadan önce devam eden işlemi durdurun.",
   "Stopping…": "Durduruluyor…",
   "Strafe or steer left.": "Sola yan adım atar veya direksiyonu sola çevirir.",
   "Strafe or steer right.": "Sağa yan adım atar veya direksiyonu sağa çevirir.",

@@ -542,6 +542,14 @@ test('a failed close flush keeps the window open, skips finish_close, and lets a
   assert.equal(app.calls.at(-1), 'finish_close')
 })
 
+test('a busy finish_close refusal reports a stop-operation notice instead of silently doing nothing', async () => {
+  const app = writeFixture()
+  app.finishClose = () => false
+  await app.runAction('win-close')
+  assert.deepEqual(app.calls, ['finish_close'])
+  assert.equal(app.notices.at(-1), 'Stop the current operation before closing Lemonade.')
+})
+
 test('Neural Rendering live tuning controls expose passes, style, strength, detail and preset options', () => {
   const rtx = { ...nvidia, gpu: 'NVIDIA GeForce RTX 5070 Ti' }
   const dim = (gpu, saved = {}) => {

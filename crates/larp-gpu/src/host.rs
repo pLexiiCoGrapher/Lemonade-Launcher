@@ -5519,10 +5519,8 @@ mod closing {
     fn closer() -> Option<&'static Closer<ID3D12GraphicsCommandList>> {
         static CLOSER: OnceLock<Option<Arc<Closer<ID3D12GraphicsCommandList>>>> = OnceLock::new();
         CLOSER.get_or_init(|| {
-            // Default ON; opt out with LARP_ASYNC_CLOSE=0/off/false/no.
-            let on = !std::env::var("LARP_ASYNC_CLOSE").ok().as_deref().is_some_and(|v| {
-                matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")
-            });
+            // Opt-in until matched route benchmarks and the visual gate confirm it (ENG-0004).
+            let on = std::env::var("LARP_ASYNC_CLOSE").is_ok_and(|v| v.trim() == "1");
             tracing::info!(on, "perf: async command-list close worker (LARP_ASYNC_CLOSE)");
             if !on {
                 return None;

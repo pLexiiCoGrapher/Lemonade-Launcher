@@ -93,7 +93,7 @@ fn arrow(key: &str) -> Option<Point> {
     }
 }
 
-fn cap_width(key: &str) -> f32 {
+pub(crate) fn cap_width(key: &str) -> f32 {
     if let Some(d) = arrow(key) {
         if d.x == 0.0 { CAP_MIN } else { CAP_STYLE.size + CAP_PADDING * 2.0 }
     } else {

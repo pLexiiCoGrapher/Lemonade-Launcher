@@ -73,6 +73,26 @@ pub fn is_open() -> bool {
     KEYBOARD.lock().unwrap_or_else(|e| e.into_inner()).menu.as_ref().is_some_and(|m| m.open)
 }
 
+/// The virtual-key code configured to open the Lemonade menu (`0` before startup).
+pub fn menu_key() -> u32 {
+    MENU_KEY.load(Ordering::Acquire)
+}
+
+/// Opens the Lemonade overlay menu programmatically from another module in this process.
+pub fn open_menu() -> bool {
+    let hwnd = MENU_WINDOW.load(Ordering::Acquire) as HWND;
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut keyboard = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());
+    let menu = keyboard.menu.get_or_insert_default();
+    menu.pad = false;
+    menu.open = true;
+    drop(keyboard);
+    // SAFETY: posts `WM_APP` with no payload to our live message window.
+    unsafe { PostMessageW(hwnd, WM_APP, 0, 0) != 0 }
+}
+
 /// A menu key from a controller, or none for the buttons that open and close the menu.
 pub fn pad_input(key: Option<Key>, held: bool) {
     let mut keyboard = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());

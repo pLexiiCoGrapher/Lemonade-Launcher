@@ -369,6 +369,7 @@ fn settings(tab: usize) -> SettingsView {
         version: VERSION.into(),
         tabs: TABS.map(String::from).into(),
         tab,
+        cheats_button: None,
         limiter: Some(limiter()),
         fps: Some(62.0),
         vram: Some(vram()),

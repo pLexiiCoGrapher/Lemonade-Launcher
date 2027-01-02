@@ -93,6 +93,8 @@ pub(super) struct Menu {
     open: bool,
     page: usize,
     positions: [Position; Tab::ALL.len()],
+    cheats_open: bool,
+    cheats_pos: Position,
     pending: Option<Pending>,
     rebind: Option<Rebind>,
     armed: bool,
@@ -116,7 +118,11 @@ pub(super) struct Menu {
 
 impl Menu {
     fn selected(&self) -> Option<Item> {
-        self.positions[self.page].item
+        if self.cheats_open {
+            self.cheats_pos.item
+        } else {
+            self.positions[self.page].item
+        }
     }
 
     fn shown_index(&self, item: Item) -> Option<usize> {
@@ -141,6 +147,7 @@ impl Menu {
 enum Action {
     Select(Item),
     Tab(usize),
+    OpenCheats,
     Step(i32),
     Press,
     Fraction(f32),
@@ -157,7 +164,7 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
             input::close(s, sources, now);
         }
         Action::Tab(page) => {
-            if s.menu.page == page {
+            if s.menu.cheats_open || s.menu.page == page {
                 return false;
             }
             s.menu.leave();
@@ -166,6 +173,35 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
             }
             s.menu.page = page;
             s.menu.hover = None;
+        }
+        Action::OpenCheats => {
+            if s.menu.cheats_open {
+                s.menu.leave();
+                s.menu.cheats_open = false;
+                s.menu.hover = None;
+            } else if crate::cheats::in_lemonade() {
+                if !change::flush(s) {
+                    return true;
+                }
+                if crate::cheats::open_lemonade_menu() {
+                    input::close(s, 0, now);
+                } else {
+                    let key = crate::cheats::lemonade_key_label().unwrap_or_else(|| "F8".into());
+                    s.menu.status = Some(Status {
+                        text: format!("Close this menu and press {key} for Lemonade Cheats."),
+                        problem: false,
+                    });
+                }
+            } else if crate::cheats::is_hooked() {
+                s.menu.leave();
+                if !change::flush(s) {
+                    return true;
+                }
+                s.menu.cheats_open = true;
+                s.menu.hover = None;
+            } else {
+                return false;
+            }
         }
         Action::Select(item) => {
             if s.menu.selected() == Some(item) {
@@ -177,7 +213,11 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
             if !change::flush(s) {
                 return true;
             }
-            s.menu.positions[s.menu.page].item = Some(item);
+            if s.menu.cheats_open {
+                s.menu.cheats_pos.item = Some(item);
+            } else {
+                s.menu.positions[s.menu.page].item = Some(item);
+            }
         }
         Action::Scroll(to) => {
             let Some(view) = &s.menu.shown else { return false };
@@ -185,7 +225,11 @@ fn act(s: &mut State, action: Action, now: Instant) -> bool {
             if scroll == view.scroll {
                 return false;
             }
-            s.menu.positions[s.menu.page].scroll = scroll;
+            if s.menu.cheats_open {
+                s.menu.cheats_pos.scroll = scroll;
+            } else {
+                s.menu.positions[s.menu.page].scroll = scroll;
+            }
             s.menu.hover = None;
         }
         Action::Release => {

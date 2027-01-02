@@ -16,6 +16,7 @@ const CLOSE_WIDTH: f32 = 102.0;
 const TAB_HEIGHT: f32 = 36.0;
 pub(super) const CLOSE: Rect =
     Rect::new(SIZE.width - 16.0 - CLOSE_WIDTH, (LEAD.y - TAB_HEIGHT) / 2.0, CLOSE_WIDTH, TAB_HEIGHT);
+pub(super) const ACTION_LABEL: TextStyle = TextStyle::new(Face::SemiBold, 15.0);
 pub(super) const TAB: TextStyle = TextStyle::new(Face::ItalicBold, 18.0);
 pub(super) const TITLE: TextStyle = TextStyle::new(Face::Heading, 18.0);
 pub(super) const NOTE: TextStyle = TextStyle::new(Face::Regular, 14.0);
@@ -23,11 +24,21 @@ pub(super) const VALUE: TextStyle = TextStyle::new(Face::SemiBold, 15.5);
 pub(super) const BODY: TextStyle = TextStyle::new(Face::Regular, 14.5);
 pub(super) const RESET: &str = "Reset to default";
 
+pub(super) fn cheats_button(view: &SettingsView) -> Option<Rect> {
+    let action = view.cheats_button.as_ref()?;
+    let width = 10.0
+        + measure(&action.label, ACTION_LABEL)
+        + action.key.as_deref().map_or(0.0, |k| 8.0 + widgets::cap_width(k))
+        + 10.0;
+    Some(Rect::new(CLOSE.x - 10.0 - width, CLOSE.y, width, CLOSE.height))
+}
+
 pub(super) fn tabs(view: &SettingsView) -> impl Iterator<Item = (usize, Rect)> + '_ {
     const GAP: f32 = 2.0;
+    let right = cheats_button(view).map_or(CLOSE.x, |r| r.x - 10.0);
     let mut x = LOGO.right() + 16.0;
     view.tabs.iter().enumerate().map(move |(i, name)| {
-        let available = (CLOSE.x - x) / (view.tabs.len() - i) as f32 - GAP;
+        let available = (right - x) / (view.tabs.len() - i) as f32 - GAP;
         let width = (measure(name, TAB) + 32.0).min(available.max(0.0));
         let rect = Rect::new(x, CLOSE.y, width, CLOSE.height);
         x = rect.right() + GAP;
@@ -203,6 +214,9 @@ pub(super) fn highlight(rect: Rect) -> Rect {
 pub(super) fn target(view: &SettingsView, at: Point) -> Option<Target> {
     if CLOSE.contains(at) {
         return Some(Target::Close);
+    }
+    if cheats_button(view).is_some_and(|r| r.contains(at)) {
+        return Some(Target::Cheats);
     }
     if at.y < LEAD.y {
         return tabs(view).find(|(_, rect)| rect.contains(at)).map(|(i, _)| Target::Tab(i));

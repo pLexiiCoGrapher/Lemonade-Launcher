@@ -42,6 +42,17 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
         };
         centred(c, rect.inset(5.0), &view.tabs[i], TAB, colour);
     }
+    if let (Some(action), Some(rect)) = (&view.cheats_button, cheats_button(view)) {
+        let hover = view.hover == Some(Target::Cheats);
+        c.rounded(rect, 7.0, if hover { t.surface } else { t.panel });
+        c.outline(rect, 7.0, 1.0, if hover { t.accent } else { t.line_strong });
+        let y = rect.center().y;
+        let x = rect.x + 10.0;
+        let width = text(c, x, y, &action.label, ACTION_LABEL, if hover { t.fg } else { t.accent });
+        if let Some(key) = &action.key {
+            widgets::key_cap(c, t, Point::new(x + width + 8.0, y), key);
+        }
+    }
     let hover = view.hover == Some(Target::Close);
     if hover {
         c.rounded(CLOSE, 7.0, t.surface);

@@ -466,10 +466,64 @@ pub fn leave_to_lemonade() {
     IN_LEMONADE.store(true, Ordering::Release);
 }
 
+/// Whether the Lemonade mod owns the cheats for this run.
+pub fn in_lemonade() -> bool {
+    IN_LEMONADE.load(Ordering::Acquire)
+}
+
+#[cfg(windows)]
+fn lemonade_export(name: &[u8]) -> Option<*const ()> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void;
+        fn GetProcAddress(module: *mut std::ffi::c_void, proc_name: *const u8) -> *const ();
+    }
+    let module_name: Vec<u16> = "lemonade.dll\0".encode_utf16().collect();
+    // SAFETY: NUL-terminated static strings; returned pointer is only used when non-null.
+    unsafe {
+        let module = GetModuleHandleW(module_name.as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        let proc = GetProcAddress(module, name.as_ptr());
+        (!proc.is_null()).then_some(proc)
+    }
+}
+
+/// Asks the loaded Lemonade mod DLL to open its overlay menu immediately.
+pub fn open_lemonade_menu() -> bool {
+    #[cfg(windows)]
+    {
+        if let Some(proc) = lemonade_export(b"lemonade_open_menu\0") {
+            // SAFETY: matches `pub extern "C" fn lemonade_open_menu() -> u32` in `mods/lemonade`.
+            let open: extern "C" fn() -> u32 = unsafe { std::mem::transmute(proc) };
+            return open() != 0;
+        }
+    }
+    false
+}
+
+/// Returns the formatted hotkey (`F1`–`F12`) reported by the loaded Lemonade mod DLL.
+pub fn lemonade_key_label() -> Option<String> {
+    #[cfg(windows)]
+    {
+        if let Some(proc) = lemonade_export(b"lemonade_menu_key\0") {
+            // SAFETY: matches `pub extern "C" fn lemonade_menu_key() -> u32` in `mods/lemonade`.
+            let key: extern "C" fn() -> u32 = unsafe { std::mem::transmute(proc) };
+            let vk = key();
+            return match vk {
+                0x70..=0x7B => Some(format!("F{}", vk - 0x6F)),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
 /// Why the cheats cannot be used here, when they are not hooked.
 pub fn unavailable_text() -> &'static str {
     if IN_LEMONADE.load(Ordering::Acquire) {
-        "The Lemonade mod has the cheats. Close this menu and press F8."
+        "Use the Cheats button to open the Lemonade mod menu."
     } else {
         "Cheat hooks are not active on this build."
     }

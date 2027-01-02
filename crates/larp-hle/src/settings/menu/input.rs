@@ -189,6 +189,9 @@ fn navigation(menu: &Menu, keys: u32) -> Option<Action> {
         return Some(Action::Close(BACK_SOURCES));
     }
     if keys & (NEXT_PAGE | PREV_PAGE) != 0 {
+        if menu.cheats_open {
+            return None;
+        }
         let count = Tab::ALL.len();
         let step = if keys & PREV_PAGE != 0 { count - 1 } else { 1 };
         return Some(Action::Tab((menu.page + step) % count));
@@ -249,6 +252,7 @@ pub(super) fn close(s: &mut State, sources: u32, now: Instant) {
     pointer::set_open(false);
     let menu = &mut s.menu;
     menu.open = false;
+    menu.cheats_open = false;
     menu.armed = false;
     menu.drag = None;
     menu.hover = None;

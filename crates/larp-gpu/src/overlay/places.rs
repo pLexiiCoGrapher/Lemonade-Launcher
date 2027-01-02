@@ -368,6 +368,7 @@ mod tests {
         use larp_overlay::settings::{Control, Setting};
         let mut view = SettingsView {
             version: String::new(), tabs: vec!["Graphics".into(), "Display".into()], tab: 0,
+            cheats_button: None,
             limiter: None, fps: None, vram: None, selected: 0, scroll: 0.0,
             rows: vec![Row::Setting(Setting {
                 label: "Shadows".into(), control: Control::Switch(false), changed: false, tag: None,

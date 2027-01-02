@@ -14,11 +14,19 @@ mod tests;
 /// The panel's size; it is always the same.
 pub const SIZE: Size = Size::new(1060.0, 630.0);
 
+/// A dedicated action button rendered in the header bar beside `Close`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderAction {
+    pub label: String,
+    pub key: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsView {
     pub version: String,
     pub tabs: Vec<String>,
     pub tab: usize,
+    pub cheats_button: Option<HeaderAction>,
     pub limiter: Option<Limiter>,
     pub fps: Option<f32>,
     pub vram: Option<Vram>,
@@ -100,6 +108,7 @@ pub struct Status {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Target {
     Tab(usize),
+    Cheats,
     Close,
     /// A setting's row, beside its control.
     Row(usize),

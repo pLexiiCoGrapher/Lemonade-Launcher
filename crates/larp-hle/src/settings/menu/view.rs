@@ -37,9 +37,11 @@ fn visible(s: &State, item: Item) -> bool {
 
 pub(super) fn build(s: &mut State) -> SettingsView {
     let page = s.menu.page;
+    let cheats_open = s.menu.cheats_open;
+    let groups = if cheats_open { catalog::cheats_groups() } else { catalog::groups(Tab::ALL[page]) };
     let mut rows = Vec::new();
     let mut items = Vec::new();
-    for group in catalog::groups(Tab::ALL[page]) {
+    for group in groups {
         let mut entries = group.items.iter().copied().filter(|&item| visible(s, item)).peekable();
         if entries.peek().is_none() && !group.major {
             continue;
@@ -61,20 +63,39 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     let selected = s.menu.selected().and_then(|item| items.iter().position(|&i| i == Some(item)))
         .or_else(|| items.iter().position(Option::is_some)).unwrap_or_default();
     let item = items.get(selected).copied().flatten();
-    s.menu.positions[page].item = item;
+    let scroll = if cheats_open {
+        s.menu.cheats_pos.item = item;
+        s.menu.cheats_pos.scroll
+    } else {
+        s.menu.positions[page].item = item;
+        s.menu.positions[page].scroll
+    };
     s.menu.items = items;
+    let cheats_button = if cheats_open {
+        Some(larp_overlay::settings::HeaderAction { label: "Settings".into(), key: None })
+    } else if crate::cheats::in_lemonade() {
+        Some(larp_overlay::settings::HeaderAction {
+            label: "Cheats".into(),
+            key: crate::cheats::lemonade_key_label().or_else(|| Some("F8".into())),
+        })
+    } else if crate::cheats::is_hooked() {
+        Some(larp_overlay::settings::HeaderAction { label: "Cheats".into(), key: None })
+    } else {
+        None
+    };
     let mut view = SettingsView {
         version: overlay::version().into(),
-        tabs: Tab::ALL.map(|t| t.name().into()).into(),
-        tab: page,
+        tabs: if cheats_open { vec!["Cheats".into()] } else { Tab::ALL.map(|t| t.name().into()).into() },
+        tab: if cheats_open { 0 } else { page },
+        cheats_button,
         limiter: overlay::advisor::latest().and_then(|d| d.limiter()),
         fps: s.menu.stats.0,
         vram: s.menu.stats.1.clone(),
         selected,
-        scroll: s.menu.positions[page].scroll,
+        scroll,
         info: item.map(|i| info(s, i)).unwrap_or_default(),
         status: s.menu.status.clone().or_else(|| item.and_then(|i| status(s, i))),
-        hints: hints(s.menu.rebind.is_some()),
+        hints: hints(s.menu.rebind.is_some(), cheats_open),
         hover: s.menu.hover,
         rows,
     };
@@ -82,17 +103,24 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     if std::mem::take(&mut s.menu.reveal) && item.is_some() {
         view.scroll = view.scroll_to(selected);
     }
-    s.menu.positions[page].scroll = view.scroll;
+    if cheats_open {
+        s.menu.cheats_pos.scroll = view.scroll;
+    } else {
+        s.menu.positions[page].scroll = view.scroll;
+    }
     view
 }
 
-fn hints(listening: bool) -> Vec<KeyHint> {
+fn hints(listening: bool, cheats_open: bool) -> Vec<KeyHint> {
     let hint = |keys: &[&str], action: &str| KeyHint {
         keys: keys.iter().map(|k| (*k).into()).collect(),
         action: action.into(),
     };
     if listening {
         return vec![hint(&["Esc"], "Cancel"), hint(&["Delete"], "Clear"), hint(&["F10"], "Hide")];
+    }
+    if cheats_open {
+        return vec![hint(&["↑", "↓"], "Move"), hint(&["←", "→"], "Change"), hint(&["F10"], "Hide")];
     }
     vec![
         hint(&["↑", "↓"], "Move"), hint(&["←", "→"], "Change"),

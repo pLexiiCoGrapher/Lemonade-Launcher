@@ -1224,3 +1224,26 @@ fn a_pinned_generator_still_warns_when_it_is_not_loaded() {
         assert!(v.info.notice.as_ref().unwrap().contains("not installed"));
     }
 }
+
+#[test]
+fn cheats_live_behind_dedicated_header_button_not_menu_tabs() {
+    crate::cheats::mark_hooked(false);
+    let mut s = open_menu();
+    let v = view::build(&mut s);
+    assert_eq!(v.tabs, ["Graphics", "Display", "Controls", "Key bindings", "Advanced"]);
+    assert!(!v.tabs.iter().any(|t| t == "Cheats"));
+    assert_eq!(v.cheats_button, None);
+
+    crate::cheats::mark_hooked(true);
+    let v = view::build(&mut s);
+    assert_eq!(v.cheats_button.as_ref().map(|b| b.label.as_str()), Some("Cheats"));
+    assert!(act(&mut s, Action::OpenCheats, Instant::now()));
+    let v = view::build(&mut s);
+    assert_eq!(v.tabs, ["Cheats"]);
+    assert_eq!(v.cheats_button.as_ref().map(|b| b.label.as_str()), Some("Settings"));
+    assert!(act(&mut s, Action::OpenCheats, Instant::now()));
+    let v = view::build(&mut s);
+    assert_eq!(v.tabs.len(), 5);
+    assert!(!v.tabs.iter().any(|t| t == "Cheats"));
+    crate::cheats::mark_hooked(false);
+}

@@ -131,6 +131,18 @@ fn run() {
     overlay::run(window, &config);
 }
 
+/// Opens the Lemonade cheat menu overlay programmatically if initialized.
+#[unsafe(no_mangle)]
+pub extern "C" fn lemonade_open_menu() -> u32 {
+    u32::from(overlay::open_menu())
+}
+
+/// Returns the configured virtual-key code for opening the Lemonade menu.
+#[unsafe(no_mangle)]
+pub extern "C" fn lemonade_menu_key() -> u32 {
+    overlay::menu_key()
+}
+
 /// # Safety
 /// Called by the Windows loader alone.
 #[unsafe(no_mangle)]

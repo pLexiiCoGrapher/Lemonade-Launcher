@@ -15,12 +15,11 @@ pub(super) enum Tab {
     Controls,
     KeyBindings,
     Advanced,
-    Cheats,
 }
 
 impl Tab {
-    pub(super) const ALL: [Tab; 6] = [
-        Self::Graphics, Self::Display, Self::Controls, Self::KeyBindings, Self::Advanced, Self::Cheats,
+    pub(super) const ALL: [Tab; 5] = [
+        Self::Graphics, Self::Display, Self::Controls, Self::KeyBindings, Self::Advanced,
     ];
 
     pub(super) fn name(self) -> &'static str {
@@ -30,7 +29,6 @@ impl Tab {
             Self::Controls => "Controls",
             Self::KeyBindings => "Key bindings",
             Self::Advanced => "Advanced",
-            Self::Cheats => "Cheats",
         }
     }
 }
@@ -60,8 +58,11 @@ pub(super) fn groups(tab: Tab) -> &'static [Group] {
         Tab::Controls => CONTROLS,
         Tab::KeyBindings => BINDINGS,
         Tab::Advanced => &[RENDERING, OVERRIDES, SHADOWS, LIGHTING, WATER, TEXTURES, WORLD],
-        Tab::Cheats => CHEATS_GROUPS,
     }
+}
+
+pub(super) fn cheats_groups() -> &'static [Group] {
+    CHEATS_GROUPS
 }
 
 const CHEATS_GROUPS: &[Group] = &[
@@ -612,7 +613,6 @@ mod tests {
             Id::PromptStyle, Id::ResetDefaults,
         ].map(Item::Control));
         expected.extend((0..mnk::CONTROLS.len()).map(|i| Item::Control(Id::Bind(i))));
-        expected.extend((0..crate::cheats::CHEATS.len()).map(Item::Cheat));
 
         for tab in Tab::ALL {
             let mut labels = std::collections::HashSet::new();
@@ -626,10 +626,7 @@ mod tests {
                         (w.label, w.about)
                     }
                     Item::Control(id) => controls::words(id),
-                    Item::Cheat(i) => {
-                        let e = &crate::cheats::CHEATS[i];
-                        (e.label, e.about)
-                    }
+                    Item::Cheat(_) => panic!("cheat row must live in dedicated Cheats view"),
                 };
                 assert!((1..=34).contains(&label.chars().count()), "{tab:?}: {label}");
                 assert!((1..=200).contains(&about.chars().count()), "{label}: {about}");
@@ -637,6 +634,20 @@ mod tests {
             }
         }
         assert!(expected.is_empty(), "missing rows: {expected:?}");
+
+        let mut cheat_expected: Vec<_> = (0..crate::cheats::CHEATS.len()).map(Item::Cheat).collect();
+        let mut cheat_labels = std::collections::HashSet::new();
+        for &item in cheats_groups().iter().flat_map(|g| g.items) {
+            let at = cheat_expected.iter().position(|&i| i == item)
+                .unwrap_or_else(|| panic!("unknown or repeated cheat row {item:?}"));
+            cheat_expected.swap_remove(at);
+            let Item::Cheat(i) = item else { panic!("non-cheat item in cheats_groups: {item:?}") };
+            let e = &crate::cheats::CHEATS[i];
+            assert!((1..=34).contains(&e.label.chars().count()), "Cheats: {}", e.label);
+            assert!((1..=200).contains(&e.about.chars().count()), "{}: {}", e.label, e.about);
+            assert!(cheat_labels.insert(e.label), "duplicate cheat {}", e.label);
+        }
+        assert!(cheat_expected.is_empty(), "missing cheat rows: {cheat_expected:?}");
     }
 
     #[test]

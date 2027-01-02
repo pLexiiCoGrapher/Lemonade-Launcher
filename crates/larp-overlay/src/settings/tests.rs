@@ -27,6 +27,7 @@ fn page() -> SettingsView {
         version: "0.7.8".into(),
         tabs: ["Graphics", "Display", "Controls", "Key bindings", "Advanced"].map(String::from).into(),
         tab: 0,
+        cheats_button: None,
         limiter: None,
         fps: None,
         vram: Some(Vram::default()),
@@ -244,4 +245,20 @@ fn menu_hud_and_notices_share_background_opacity() {
             }
         }
     }
+}
+
+#[test]
+fn dedicated_cheats_button_sits_between_tabs_and_close() {
+    let mut view = page();
+    view.cheats_button = Some(HeaderAction { label: "Cheats".into(), key: Some("F9".into()) });
+    let btn = cheats_button(&view).expect("cheats button rect");
+    assert!(btn.right() <= CLOSE.x);
+    let mut right = LOGO.right();
+    for (i, rect) in tabs(&view) {
+        assert!(rect.x >= right && rect.right() <= btn.x);
+        assert!(measure(&view.tabs[i], TAB) <= rect.inset(5.0).width);
+        assert_eq!(view.target(rect.center()), Some(Target::Tab(i)));
+        right = rect.right();
+    }
+    assert_eq!(view.target(btn.center()), Some(Target::Cheats));
 }

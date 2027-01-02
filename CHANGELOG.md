@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.4 — 2027-01-02
+
+Dedicated F10 header Cheats button, PGO-guided Tier 1–3 CPU & ReBAR optimizations, and `rt = "off"` launcher support:
+
+- **Dedicated F10 header `Cheats` button**: Removed the `Cheats` tab from the F10 overlay's menu tabs (`Graphics | Display | Controls | Key bindings | Advanced`) and moved it to a dedicated header button beside `Close [Esc]`. When `mods\lemonade.dll` (`v0.1.1`) is loaded, clicking `Cheats` closes F10 and opens the Lemonade Cheat Menu directly (showing its live hotkey from `mods\lemonade.ini`). When `lemonade.dll` is absent and built-in hooks are active, it opens the standalone cheats view; otherwise it stays hidden.
+- **PGO-guided Tier 1–3 CPU & ReBAR optimizations**:
+  - `crates/larp-gpu/src/pieces.rs`: 81-bin TLSF-style size-class free-list index with `[u64; 2]` bitmask (`Space::first_fit` in O(log F)).
+  - `crates/larp-gpu/src/draw.rs`: Skip `snapshot.entries` zero-fill on standing `!captured` `stage_lists` fast path; incremental `Built::update_shift` updates and default-on `LARP_PROMOTED_CONTENT_REPLAY`.
+  - `crates/larp-gpu/src/descriptor.rs` & `descriptor/host.rs` & `descriptor/stage.rs`: Unrolled 4-way `shape_hash`, `nonzero_raw` shift tracking (`has_raw_shifts()`), default-on `LARP_DESCRIPTOR_SINGLE_PASS` on `x86_64`, and default-on `LARP_STRIPED_SWEEP`.
+  - `crates/larp-formats/src/xma.rs`: Borrow `sfb_offsets` and `saved_scale_factors` by reference (avoid 356 B stack copy/subframe).
+  - `crates/larp-gpu/src/heapfeed/direct.rs`: Narrowed ReBAR write stripe `SPAN` from `64 KiB` to `16 KiB` for 4× finer conflict granularity.
+  - Launcher passes `LARP_OBJECT_DIRECT=1` on Windows Play launches (respecting manual env overrides); enabled `LARP_TEXTURE_AT_CACHE`, `LARP_THIN_SPIN_US=40`, `LARP_SUBRENDER_SKIP_YIELD`, and `LARP_THIN_CAP_16T` by default.
+  - Returned `LARP_ASYNC_CLOSE` and `LARP_CBV_SCRATCH_REUSE` to opt-in (`=1`) per `ENG-0004` p99 frame-time findings.
+- **Launcher `rt = "off"` support**: Preserves `"rt": "off"` in `launcher-config.json`, profiles, playtest plans, and DXR checks while still repairing invalid values to `"hardware"`.
+- **Bundled Lemonade Cheat Menu `v0.1.1`**: Exports `lemonade_open_menu` and `lemonade_menu_key` for direct F10 overlay integration.
+
 ## 1.0.3 — 2026-12-28
 
 Launcher reliability fixes, Roaming save discovery, dynamic cheat hotkey display, and hardware-tuned docs:
